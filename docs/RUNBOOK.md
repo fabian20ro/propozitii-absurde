@@ -177,17 +177,26 @@ Behavior:
 | Health path | `/q/health` | Quarkus config |
 | Rarity range | `minRarity=1..5` (default 1), `rarity=1..5` (default 2) | `PhraseResource.kt` |
 
-### Production deployment checks after the LOC 6.0 switch
+### Automatic production deployments
 
-- Check the GitHub source is `fabian20ro/propozitii-absurde` (repository ID
+Each merge or direct push to `master` triggers both backend providers through
+their GitHub Apps. Database migrations remain manual. GitHub Pages has its own
+workflow for changes under `frontend/`.
+
+- Both apps need access to `fabian20ro/propozitii-absurde` (repository ID
   `1322516687`). The original GitHub URL redirects to an archived repository.
-- Render uses Public Git Repository on master with manual Docker deploys.
-  Verify the selected commit is Live and check `/q/health`.
-- Vercel Git access failed with `git_info_fail`. The working manual production
-  release uploaded the entire tracked Git tree with the original lockfile.
-  Build with `npm run build && mkdir -p public && echo "$SOURCE_SHA" > public/version.txt`
-  using the verified source SHA as SOURCE_SHA. Use output directory `public`.
-  Verify the production alias, `/version.txt` and the API response.
+- Render uses **Git Provider** with Docker, branch `master`, **Auto-Deploy →
+  On Commit**. Keep build filters empty. Match the Live SHA on the Deploys
+  page to the merge commit and check [health](https://propozitii-nostime.onrender.com/q/health).
+- Vercel tracks `master` in Production with automatic domain assignment.
+  Use output directory `public` and the following project build override.
+  Compare [version.txt](https://propozitii-nostime.vercel.app/version.txt)
+  with the same merge SHA after the deployment is Ready.
+
+  ```sh
+  npm run build && mkdir -p public && printf '%s\n' "${VERCEL_GIT_COMMIT_SHA:-$(git rev-parse HEAD)}" > public/version.txt
+  ```
+
 - Run `npm run smoke:parity` for the six shared fields, timestamp and Vercel's
   minimalist field. Check the browser at 1–2 and 1–5. Measure both latency and
   content since an unsatisfied constraint can return HTTP 200.
