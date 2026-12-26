@@ -326,6 +326,13 @@ BEGIN
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE type='V');
 END $$;
 ANALYZE public.words;
+ANALYZE loc_private.loc_forms;
+-- Render random draw and Vercel exact count over the broadest range.
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT word FROM public.generation_heads
+WHERE rarity_level BETWEEN 1 AND 5 ORDER BY RANDOM() LIMIT 1;
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM public.generation_heads WHERE rarity_level BETWEEN 1 AND 5;
 -- Inspect the selective Mirror path on the full inventory. The planner may
 -- legitimately choose different indexes across PostgreSQL versions.
 EXPLAIN (ANALYZE, BUFFERS)

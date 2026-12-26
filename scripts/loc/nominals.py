@@ -59,10 +59,12 @@ class NominalEvidence:
         elif any(s["key"] == key for s in sources):
             status = "exact"
         else:
+            _, code, _, flags = key
+            witnesses = [source["key"] for source in sources]
             status = "related"
-            if any(s["key"][1] != key[1] for s in sources):
+            if any(other_code != code for _, other_code, _, _ in witnesses):
                 status += "_class"
-            if any(s["key"][3] != key[3] for s in sources):
+            if any(other_flags != flags for _, _, _, other_flags in witnesses):
                 status += "_flags"
         return dict(
             status=status,
