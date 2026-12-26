@@ -277,6 +277,16 @@ SNAPSHOT = "loc6-rehearsal/rebus-source.csv"
 
 
 def run(root, pins):
+    required = {
+        SNAPSHOT,
+        "import-loc.sql",
+        "dex.sql.gz",
+        "loc-baza-6.0.zip",
+        "loc-flexiuni-6.0.zip",
+    }
+    missing = required.difference(pins)
+    if missing:
+        raise ValueError(f"Missing SHA256 for {sorted(missing)}")
     for name, digest in pins.items():
         with (root / name).open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
@@ -290,11 +300,14 @@ def run(root, pins):
         rows = csv.reader(stream)
         if next(rows, None) != HEADER:
             raise ValueError("Expected active source CSV")
-        with NamedTemporaryFile(
-            mode="w", dir=root, encoding="utf8", delete=False
-        ) as out:
-            summary = report(rows, entries, forms, evidence, out)
-        Path(out.name).replace(root / "morphology-ids.jsonl")
+        out = NamedTemporaryFile(mode="w", dir=root, encoding="utf8", delete=False)
+        temporary = Path(out.name)
+        try:
+            with out:
+                summary = report(rows, entries, forms, evidence, out)
+            temporary.replace(root / "morphology-ids.jsonl")
+        finally:
+            temporary.unlink(missing_ok=True)
     return summary
 
 

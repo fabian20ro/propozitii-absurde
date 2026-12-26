@@ -200,6 +200,20 @@ class AuditTest(unittest.TestCase):
                 if p.is_file()
             }
             self.assertEqual(run(root, pins)["V"], {"attested": 1})
+            with self.assertRaisesRegex(ValueError, "Missing SHA256"):
+                run(root, {k: v for k, v in pins.items() if k != "dex.sql.gz"})
+            output = root / "morphology-ids.jsonl"
+            previous = output.read_bytes()
+            files = set(root.iterdir())
+            with source.open("a") as f:
+                f.write("1,merge,V,,1,f\n")
+            pins["loc6-rehearsal/rebus-source.csv"] = hashlib.sha256(
+                source.read_bytes()
+            ).hexdigest()
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                run(root, pins)
+            self.assertEqual(output.read_bytes(), previous)
+            self.assertEqual(set(root.iterdir()), files)
             source.write_text("")
             with self.assertRaisesRegex(ValueError, "SHA256"):
                 run(root, pins)
@@ -242,3 +256,21 @@ class AuditTest(unittest.TestCase):
                 [["9", "ști", "V", "", "2", "f"]], {("ști", "V", ""): [key]}, {}, ev
             )
             self.assertEqual(r["simple_indicative"], status)
+
+    def test_fratica_has_a_base_but_no_attested_definite_singular(self):
+        from audit import inspect_ids
+
+        key = ("frăț'ică", "M", "84", "S")
+        evidence = Evidence([(1, *key)], [(1, 1, "frățică")], {"frățică"})
+        [result] = inspect_ids(
+            [["1", "frățică", "N", "M", "4", "f"]],
+            {("frățică", "N", "M"): [key]},
+            {key: (None, None, None, None)},
+            evidence,
+        )
+        base, definite = result["paradigms"][0]["slots"][:2]
+        self.assertEqual((base["slot"], base["status"]), (1, "attested"))
+        self.assertEqual(
+            definite, dict(slot=5, value=None, status="no_slot", candidates=[])
+        )
+        self.assertEqual(result["verdict"], "excluded")

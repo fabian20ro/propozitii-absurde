@@ -15,7 +15,15 @@ set -e
 python3 -B -m unittest discover scripts/loc
 python3 -B scripts/loc/audit.py > build/morphology-summary.json
 wc -l build/morphology-ids.jsonl
+shasum -a 256 build/morphology-summary.json build/morphology-ids.jsonl
 ```
+
+Expected SHA-256 for the pinned rehearsal (UTF-8, LF, 87,111 detail lines)
+
+- Summary `f129063d9ddb70fa3a21f57e1a31716d0f64193ead708d103f999f56ed7ac9db`
+- Details `e1d0f68e284cd40c62c67dfec17e13ac991168c4d2be74a40a05a2a27ffc64bc`
+
+CI exercises the audit on synthetic inputs. Full replay needs local files.
 
 The driver checks SHA-256 for both LOC archives, the Dexonline dump,
 import-loc.sql and the original loc6-rehearsal/rebus-source.csv. The latter
