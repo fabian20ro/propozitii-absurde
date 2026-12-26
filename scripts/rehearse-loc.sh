@@ -295,6 +295,13 @@ BEGIN
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='zi' AND articulated='ziua');
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE type='V');
 END $$;
+ANALYZE public.words;
+-- Inspect the selective Mirror path on the full inventory. The planner may
+-- legitimately choose different indexes across PostgreSQL versions.
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, word FROM public.generation_verbs
+WHERE tense='imperfect' AND rarity_level BETWEEN 1 AND 5 AND rhyme='gea'
+LIMIT 1;
 SQL
   else
     synthetic_import
