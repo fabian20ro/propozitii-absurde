@@ -227,6 +227,16 @@
 **Insight:** Repository branding can change independently from deployed service and public package identities; preserving those contracts avoids an unrelated infrastructure migration.
 **Promoted to Lessons Learned:** No
 
+---
+
+### [2026-08-04] Complete active rename metadata audit
+
+**Context:** The repository had already moved to `propozitii-absurde`, but IDE/Codex labels and live documentation still contained retired project destinations.
+**What happened:** Updated the Eclipse and Codex display names to `propozitii-absurde`, and replaced all active `word-rarity-classifier` documentation links with `rarity-classificator`. Preserved the local folder, Compound stable ID and branch key, deployed service domains, package identity, and historical reports.
+**Outcome:** Active metadata and cross-project documentation now point to current identities while operational compatibility remains intact.
+**Insight:** Repository, display, local-path, deployment, and package identities require separate rename decisions.
+**Promoted to Lessons Learned:** No
+
 ## 2026-12-26 — LOC prompt review before TDD
 - Clarifications only. Local words.txt ignored by Git, măr M26/N8, Kotlin neuter agreement inconsistent with haiku selection. TypeScript logic in shared-api/src/domain.ts. No implementation or tests.
 
