@@ -35,7 +35,7 @@ git config core.hooksPath .githooks
 | `./gradlew test` | Run unit + integration tests |
 | `./gradlew build` | Build JVM artifact |
 | `./gradlew jacocoTestReport` | Generate coverage report |
-| `./gradlew downloadDictionary` | Download + checksum-verify dictionary |
+| `./gradlew downloadDictionary` | Download + checksum-verify LOC 6.0 archives and dexonline dump |
 | `scripts/loc/prepare.sh` | Prepare [LOC artifacts](loc.md) offline after downloading pinned sources |
 
 ## Environment Variables

@@ -46,7 +46,7 @@ Indexes (important for random/filter lookups):
 1. [Pinned inputs](../loc.md) feed `scripts/loc/loc.py` and `LoadDictionary.kt`.
 2. The offline report uses `WordUtils` and the frozen comparison baseline.
 3. V6 adds private paradigms and consensus by spelling and gender.
-4. Both consumers read `generation_words`, joining consensus with live rarity and IDs.
+4. V7 restricts loc_words to active LOC 6.0 keys. Both consumers read `generation_words`, joining consensus with live rarity and IDs.
 5. Existing morphology in `words` remains unchanged and is ignored for noun and adjective generation.
 
 ### External rarity classifier

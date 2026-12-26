@@ -6,6 +6,53 @@ migrations=src/main/resources/db/migration
 if [[ ${1:-} == --full ]]; then
   test -s build/import-loc.sql && test -s build/loc.tsv || { echo 'Generate build/loc.tsv and build/import-loc.sql first.' >&2; exit 1; }
 fi
+
+synthetic_import() {
+    cat <<'SQL'
+BEGIN;
+DELETE FROM loc_private.loc_forms;
+DO $$
+BEGIN
+  INSERT INTO loc_private.loc_forms VALUES
+  ('bar''em','N','1','P','barem','N','baremul','bareme','baremele','forbidden,ok,ok',3);
+  RAISE EXCEPTION 'a forbidden form must not be stored as resolved';
+EXCEPTION WHEN check_violation THEN NULL;
+END $$;
+INSERT INTO loc_private.loc_forms VALUES
+('bar''em','N','1','','barem','N','baremul','bareme','baremele','ok,ok,ok',3),
+('bar''em','N','24','','barem','N','baremul','baremuri','baremurile','ok,ok,ok',3),
+('bingo-keno','N','77','S','bingo-keno','N','bingo-kenoul',NULL,NULL,'ok,forbidden,forbidden',5),
+('abhor''at','PT','2','','abhorat','','abhorată','abhorați','abhorate','ok,ok,ok',4),
+('acces''are','IL','113','','accesare','F','accesarea',NULL,NULL,'ok,missing,missing',4),
+('n''egru','A','test','','negru','','neagră','negri','negre','ok,ok,ok',2),
+('conflict','N','1','','conflict','N','variant1',NULL,NULL,'ok,missing,missing',3),
+('conflict','N','2','','conflict','N','variant2',NULL,NULL,'ok,missing,missing',3),
+('missing','N','1','','missing','N','variant1',NULL,NULL,'ok,missing,missing',3),
+('missing','N','2','','missing','N',NULL,NULL,NULL,'forbidden,missing,missing',NULL);
+CREATE TEMP TABLE IF NOT EXISTS loc_input (
+    word text, type text, gender text, syllables smallint, rhyme text, first_letter text,
+    marked text, code text, model text, restrictions text
+) ON COMMIT DROP;
+INSERT INTO pg_temp.loc_input
+SELECT word, CASE WHEN gender='' THEN 'A' ELSE 'N' END, nullif(gender,''), 2, right(word,3), left(word,1),
+       marked, code, model, restrictions FROM loc_private.loc_forms;
+INSERT INTO pg_temp.loc_input VALUES
+('merge','V',NULL,2,'rge','m','m''erge','V','1',''),
+('nou','V',NULL,1,'nou','n','n''ou','V','1',''),
+('nou','V',NULL,1,'nou','n','n''ou','VT','2','');
+SELECT loc_private.activate_loc6();
+-- Never replace a complete release with a truncated or mismatched source.
+DO $$
+BEGIN
+  DELETE FROM pg_temp.loc_input WHERE word='barem';
+  PERFORM loc_private.activate_loc6();
+  RAISE EXCEPTION 'incomplete input accepted';
+EXCEPTION WHEN check_violation THEN NULL;
+END $$;
+COMMIT;
+SQL
+}
+
 {
   cat "$migrations"/V[1-5]__*.sql
   cat <<'SQL'
@@ -19,7 +66,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon;
 ALTER TABLE public.words ADD COLUMN classificator_revision bigint NOT NULL;
 CREATE SEQUENCE revision_seq;
 CREATE FUNCTION revise() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN NEW.classificator_revision := nextval('revision_seq'); RETURN NEW; END $$;
+BEGIN NEW.classificator_revision := nextval('public.revision_seq'); RETURN NEW; END $$;
 CREATE TRIGGER classificator_word_revision BEFORE INSERT OR UPDATE ON public.words
 FOR EACH ROW EXECUTE FUNCTION revise();
 ALTER TABLE public.words ENABLE ALWAYS TRIGGER classificator_word_revision;
@@ -30,6 +77,10 @@ INSERT INTO public.words (word, type, gender, syllables, rhyme, first_letter, ar
 ('missing','N','N',2,'ing','m','legacy',4),
 ('absent','N','N',2,'ent','a','legacy',2),
 ('negru','A',NULL,2,'ru','n',NULL,2),
+('bingo-keno','N','N',4,'eno','b',NULL,4),
+('abhorat','A',NULL,3,'rat','a',NULL,4),
+('accesare','N','F',4,'are','a',NULL,4),
+('retired','V',NULL,2,'ed','r',NULL,2),
 ('merge','V',NULL,2,'ge','m',NULL,2);
 CREATE TEMP TABLE before_import AS SELECT to_jsonb(w) AS snapshot FROM public.words w;
 CREATE TEMP TABLE before_seq AS SELECT last_value FROM revision_seq;
@@ -45,30 +96,21 @@ BEGIN
 END $$;
 SQL
   for pass in 1 2; do
-    cat "$migrations"/V6__loc_forms.sql
+    cat "$migrations"/V6__loc_forms.sql "$migrations"/V7__activate_loc6.sql
+    synthetic_import
     cat <<'SQL'
-BEGIN;
-DELETE FROM loc_private.loc_forms;
 DO $$
 BEGIN
-  INSERT INTO loc_private.loc_forms VALUES
-  ('bar''em','N','1','P','barem','N','baremul','bareme','baremele','forbidden,ok,ok',3);
-  RAISE EXCEPTION 'a forbidden form must not be stored as resolved';
-EXCEPTION WHEN check_violation THEN NULL;
-END $$;
-INSERT INTO loc_private.loc_forms VALUES
-('bar''em','N','1','','barem','N','baremul','bareme','baremele','ok,ok,ok',3),
-('bar''em','N','24','','barem','N','baremul','baremuri','baremurile','ok,ok,ok',3),
-('n''egru','A','test','','negru','','neagră','negri','negre','ok,ok,ok',2),
-('conflict','N','1','','conflict','N','variant1',NULL,NULL,'ok,missing,missing',3),
-('conflict','N','2','','conflict','N','variant2',NULL,NULL,'ok,missing,missing',3),
-('missing','N','1','','missing','N','variant1',NULL,NULL,'ok,missing,missing',3),
-('missing','N','2','','missing','N',NULL,NULL,NULL,'forbidden,missing,missing',NULL);
-REFRESH MATERIALIZED VIEW loc_private.loc_consensus;
-COMMIT;
-SELECT pg_temp.check_inventory();
-DO $$
-BEGIN
+  ASSERT (SELECT count(*) FROM public.loc_words WHERE word='nou' AND rarity_level=4) = 1;
+  ASSERT NOT EXISTS (SELECT snapshot FROM before_import EXCEPT ALL SELECT to_jsonb(w) FROM public.words w);
+  ASSERT (SELECT last_value FROM revision_seq) = (SELECT last_value+1 FROM before_seq);
+  ASSERT NOT EXISTS (SELECT FROM public.loc_words WHERE word IN ('retired','absent'));
+  ASSERT (SELECT array_agg(id) FROM loc_private.loc6_added_ids) =
+         (SELECT array_agg(id::bigint) FROM public.words WHERE word='nou');
+  ASSERT NOT EXISTS (SELECT FROM public.generation_words WHERE word IN ('retired','bingo-keno'));
+  ASSERT EXISTS (SELECT FROM public.loc_words WHERE word='bingo-keno');
+  ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='abhorat' AND feminine='abhorată');
+  ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='accesare' AND articulated='accesarea');
   ASSERT (SELECT array_agg(form2 ORDER BY model) FROM loc_private.loc_forms WHERE word='barem')
           = ARRAY['bareme','baremuri'];
 END $$;
@@ -84,16 +126,24 @@ SET ROLE service_role;
 DO $$
 BEGIN
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='merge' AND type='V');
+  ASSERT EXISTS (SELECT FROM public.loc_words WHERE word='missing' AND articulated IS NULL);
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='negru' AND feminine='neagră' AND feminine_syllables=2);
 END $$;
 RESET ROLE;
 DO $$
 BEGIN
   ASSERT NOT has_table_privilege('anon','loc_private.loc_forms','SELECT');
+  ASSERT NOT has_table_privilege('anon','loc_private.loc6_added_ids','SELECT');
+  ASSERT NOT has_table_privilege('anon','public.loc_words','INSERT,DELETE,UPDATE');
+  ASSERT NOT has_function_privilege('anon','loc_private.activate_loc6()','EXECUTE');
   ASSERT NOT has_table_privilege('anon','public.generation_words','INSERT,DELETE,UPDATE');
 END $$;
 SQL
   done
+  cat <<'SQL'
+INSERT INTO before_import SELECT to_jsonb(w) FROM public.words w WHERE word='nou';
+UPDATE before_seq SET last_value = last_value + 1;
+SQL
   if [[ ${1:-} == --full ]]; then
     cat <<'SQL'
 -- Independent inventory: one existing ID per input line, including duplicate spellings.
@@ -105,15 +155,30 @@ SQL
     cat <<'SQL'
 \.
 INSERT INTO public.words (word, type, gender, syllables, rhyme, first_letter, rarity_level)
-SELECT word, CASE WHEN code='A' THEN 'A' ELSE 'N' END, nullif(gender,''), 1, '', left(word,1),
-       1 + row_number() OVER () % 5 FROM source_forms;
+SELECT word, CASE WHEN gender='' THEN 'A' ELSE 'N' END, nullif(gender,''), 1, '', left(word,1),
+       1 + row_number() OVER () % 5 FROM source_forms WHERE word <> 'studentă';
 TRUNCATE before_import, before_seq;
 INSERT INTO before_import SELECT to_jsonb(w) FROM public.words w;
 INSERT INTO before_seq SELECT last_value FROM revision_seq;
 SQL
-    for pass in 1 2; do
-      cat build/import-loc.sql
-      cat <<'SQL'
+    cat build/import-loc.sql
+    cat <<'SQL'
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM loc_private.inventory) = 87191;
+  ASSERT (SELECT count(*) FROM loc_private.active_keys) = 85500;
+  ASSERT (SELECT count(*) FROM loc_private.inventory WHERE marked='agn''ată' AND code='F') = 2;
+  ASSERT NOT EXISTS (SELECT snapshot FROM before_import EXCEPT ALL SELECT to_jsonb(w) FROM public.words w);
+  ASSERT EXISTS (SELECT FROM public.generation_words JOIN loc_private.loc6_added_ids USING (id)
+                 WHERE word='studentă' AND articulated='studenta' AND rarity_level=4);
+  ASSERT (SELECT last_value FROM revision_seq) = (SELECT count(*) FROM public.words);
+END $$;
+TRUNCATE before_import, before_seq;
+INSERT INTO before_import SELECT to_jsonb(w) FROM public.words w;
+INSERT INTO before_seq SELECT last_value FROM revision_seq;
+SQL
+    cat build/import-loc.sql
+    cat <<'SQL'
 SELECT pg_temp.check_inventory();
 DO $$
 BEGIN
@@ -129,7 +194,6 @@ END $$;
 SELECT (SELECT count(*) FROM loc_private.loc_forms) AS paradigms,
        (SELECT count(*) FROM public.words) AS inventory, count(*) AS eligible FROM public.generation_words;
 SQL
-    done
   fi
   cat scripts/rollback-loc.sql
   cat <<'SQL'
@@ -137,22 +201,37 @@ SELECT pg_temp.check_inventory();
 DO $$
 BEGIN
   ASSERT to_regclass('public.generation_words') IS NULL;
+  ASSERT to_regclass('public.loc_words') IS NULL;
+  ASSERT EXISTS (SELECT FROM loc_private.loc6_added_ids JOIN public.words USING(id) WHERE word='nou');
   ASSERT to_regclass('loc_private.loc_forms') IS NULL;
 END $$;
 SQL
+  # The same import works on an empty database.
+  printf 'CREATE DATABASE fresh;\n\\connect fresh\n'
+  cat "$migrations"/V[1-7]__*.sql
   if [[ ${1:-} == --full ]]; then
-    # Fresh installation is separate from re-import on populated databases.
-    printf 'CREATE DATABASE fresh;\n\\connect fresh\n'
-    cat "$migrations"/V[1-6]__*.sql
-    cat build/bootstrap-empty.sql build/import-loc.sql
+    cat build/import-loc.sql
     cat <<'SQL'
 DO $$
 BEGIN
-  ASSERT (SELECT count(*) FROM public.words) = 77698;
-  ASSERT (SELECT count(*) FROM public.generation_words WHERE word='barem') = 2;
+  ASSERT (SELECT count(*) FROM public.words) = 85500;
+  ASSERT (SELECT count(*) FROM loc_private.loc6_added_ids) = 85500;
+  ASSERT (SELECT count(*) FROM public.loc_words) = 85500;
+  ASSERT (SELECT count(*) FROM public.generation_words WHERE word='barem') = 1;
+  ASSERT (SELECT array_agg(form2 ORDER BY model) FROM loc_private.loc_forms WHERE word='recordman')
+         = ARRAY['recordmani','recordmeni'];
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='greu' AND feminine='grea' AND feminine_syllables=1);
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='zi' AND articulated='ziua');
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE type='V');
+END $$;
+SQL
+  else
+    synthetic_import
+    cat <<'SQL'
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM public.words) = (SELECT count(*) FROM loc_private.active_keys);
+  ASSERT (SELECT count(*) FROM public.generation_words WHERE word='barem') = 1;
 END $$;
 SQL
   fi

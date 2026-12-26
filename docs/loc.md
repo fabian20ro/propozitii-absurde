@@ -2,12 +2,12 @@
 
 ## Sources and license
 
-[Dexonline Scrabble](https://dexonline.ro/scrabble) lists LOC 5.0 (2011-01-24)
-as the official edition. The local 79,960-line file matches the unzipped 5.0
-base byte-for-byte. 6.0 has additional unofficial changes. The base ZIP hash
-is in `build.gradle`. [Input hashes](../scripts/loc/sources.sha256) pin the
-base text, 5.0 inflections ZIP and [public SQL dump](https://dexonline.ro/static/download/dex-database.sql.gz).
-[Output hashes](../scripts/loc/outputs.sha256) pin the resolved TSV, report and import.
+Use the extended LOC 6.0 (2018-02-11) from [Dexonline Scrabble](https://dexonline.ro/scrabble).
+Dexonline still lists 5.0 as official. The ignored local words.txt matched 5.0
+and is no longer read or packaged. [Input hashes](../scripts/loc/sources.sha256)
+pin both 6.0 ZIPs and the [SQL dump](https://dexonline.ro/static/download/dex-database.sql.gz).
+[Output hashes](../scripts/loc/outputs.sha256) cover the full inventory,
+duplicate counts, distinct paradigms, CSV and transactional import.
 
 Only published download sets are read. The SQL header credits dexonline
 2004–2026 and declares GPL-2.0-or-later. The [site license](https://dexonline.ro/licenta)
@@ -22,10 +22,14 @@ page scraping, SQL execution from the source dump or runtime morphology requests
 uses type and model together. The plural list alone has no lemma associations.
 Join marked spelling, class and full model string to non-stale Lexeme records,
 then InflectedForm by lexeme ID and nominative-accusative slot. Exclude
-apheresis/apocope and require membership in the LOC 5.0 inflection list.
-ModelType explicitly maps PT to A and IL to F. No MF correspondence was
-established in the current export. All 2,409 MF rows stay unresolved with
-their original code and legacy M lookup gender. No assignment by row order.
+apheresis/apocope and require membership in the LOC 6.0 inflection list.
+ModelType maps PT to A and IL to F. LOC 6.0 has four MF entries (5.0 had
+2,409). [Historical schema](https://github.com/mgax/DEXonline/blob/master/docs/schema.txt#L986-L992)
+identifies A as the canonical MF model. The resolver records the four exact
+marked lemma/model triples and their audited transform IDs in
+[loc.py](../scripts/loc/loc.py), then checks every form against the 6.0 list.
+These masculine noun slots cover nănășel, nânășel, redactor and recordman.
+Keep MF21.1 recordmeni separate from M1 recordmani.
 
 | Class | Singular | Second | Third |
 |---|---|---|---|
@@ -33,14 +37,17 @@ their original code and legacy M lookup gender. No assignment by row order.
 | F | definite 13 | plural 11 | definite plural 15 |
 | N | definite 21 | plural 19 | definite plural 23 |
 | A | feminine 33 | masculine plural 27 | feminine plural 35 |
+| MF | definite 29 | plural 27 | definite plural 31 |
+| I9 | invariant 84 | invariant 84 | invariant 84 |
 
 S forbids plural, P forbids singular in this noun inventory. The resolver
 retains stress, attached codes and models such as 145.1 or 24--. Multiple
 different candidates yield `ambiguous`. Folding only diagnoses collisions.
 `unknown_model` means no compatible class/model in the accepted lexeme set.
 `missing` means no verified form for that slot. No heuristic fallback.
-I means invariant. All I rows here are I1 and stay outside generation.
-The modern I9 invariant adjective case (slot 84) is tested separately.
+I means invariant. Only I9 adjectives enter resolution (39 of 41 resolved).
+Partial AM/AF/AN classes remain in the full inventory. The hyphenated
+bingo-keno stays in loc_words and outside the single-word generator.
 
 [barem](https://dexonline.ro/intrare/barem/5126) has N1 bareme/baremele
 and [N24](https://dexonline.ro/model-flexiune/N24) baremuri/baremurile.
@@ -67,21 +74,21 @@ Each spelling below must pass for **all** its in-scope entries. Complete
 means every allowed slot resolved. Eligibility adds consensus to singular
 resolution. These are source counts, independent of production rarity.
 
-| Metric | Entries | Distinct spellings |
-|---|---:|---:|
-| Nouns and adjectives | 69,862 | 67,676 |
-| Singular resolved | 65,158 (93.27%) | 63,060 (93.18%) |
-| Eligible after consensus | 64,729 (92.65%) | 63,043 (93.15%) |
-| Complete | 64,808 (92.77%) | 62,735 (92.70%) |
+| Metric | Entries | Distinct paradigms | Distinct spellings |
+|---|---:|---:|---:|
+| Nouns and adjectives | 79,264 | 79,227 | 75,037 |
+| Singular resolved | 76,637 (96.69%) | 76,601 | 72,493 (96.61%) |
+| Eligible after consensus | 76,248 (96.19%) | 76,212 | 72,466 (96.57%) |
+| Complete | 76,133 (96.05%) | 76,097 | 72,011 (95.97%) |
 
-209,586 slots include 182,461 resolved, 13,816 forbidden, 5,870 missing,
-7,376 unknown model and 63 ambiguous. Zero fallbacks. The CSV also records
-10,098 out-of-scope entries including verbs. Blank old plurals have no
-legacy equivalent. The baseline reproduces the former functions on each
-input, independent of stored values.
+89,755 source lines include 37 repeated occurrences. Count each distinct
+paradigm once in the CSV. Of 237,681 slots, 214,499 resolved, 16,039 forbidden,
+7,066 missing, 15 unknown model and 62 ambiguous. Zero fallbacks.
+10,491 out-of-scope lines include 7,927 verbs. Blank old plurals have no
+legacy equivalent. The baseline reproduces the former functions per input.
 
-544 singular differences across 541 spellings (316 A, 116 F, 64 M, 48 N).
-Independent spot checks follow. Other differences remain unverified.
+667 singular differences across 663 spellings (337 A, 172 F, 73 M, 54 N,
+22 I, 9 PT). Independent spot checks follow. Other differences remain unverified.
 
 | Source | Former | Resolved |
 |---|---|---|
@@ -109,28 +116,57 @@ restore the pinned file to `build/dex.sql.gz` or review schema, class mappings,
 coverage and independent examples before updating both manifests. With
 cached inputs use `python3 scripts/loc/loc.py`, `./gradlew --offline prepareLoc`
 and `python3 scripts/loc/loc_report.py`. Inspect `build/loc.csv` and
-`build/loc.tsv`. The latter follows V6 column order through status.
-`build/bootstrap-empty.sql` is only for a fresh local migrated DB before
-`build/import-loc.sql`. It refuses a populated inventory.
+`build/loc.tsv`. See build/loc-duplicates.tsv for multiplicities.
+For a fresh runner after dump rotation, set the Actions secret
+`LOC_DEX_SNAPSHOT_URL` to a private HTTPS copy of the exact compressed dump.
+Local preparation accepts the same environment variable. Hash checks always apply.
 
 ## Rollout and rollback
 
-1. Rehearse on PostgreSQL 15+. The disposable test exercises RLS, duplicate
-   IDs per spelling, an always-enabled revision trigger, two imports, exact
-   row JSON and sequence comparisons, rollback and a separate empty bootstrap.
-   Local PG 17.9 passed with 69,869 synthetic IDs and 77,698 fresh rows.
-2. Before releasing either consumer, run Database Operations on the reviewed
-   branch, `run-migrations` with V6 only, then `import-loc`. Production has no
-   Flyway history. The import workflow repeats checksum checks and rehearsal.
-   It replaces private data transactionally and refreshes the consensus.
-   No existing words DDL or writes. A no-op update could advance revisions,
-   and even adding a column could change classifier row fingerprints.
-3. Verify SELECT rights for the Render role on the public view and private
-   consensus, existing words access and RLS. The migration grants the view
-   and consensus to existing Supabase API roles. Check type counts by rarity
-   and smoke-test both clients against a staging copy. Restart Render after
-   imports to rebuild cached counts. Promote shared API source separately.
-   Preserve existing endpoint keys, anchor sanitization and verse delimiters.
-4. Revert both consumers first. Reimport a previous verified artifact or
-   run `scripts/rollback-loc.sql` to remove only V6 objects. Retain the
-   verified files for recovery. No production operation was run in this review.
+1. Run Database Operations → `verify-loc` on the reviewed commit before
+   downtime. It prepares the artifacts and rehearses without production DB
+   credentials. The disposable PostgreSQL test checks RLS, duplicate IDs,
+   revision triggers, exact row snapshots, failed activation, reimport,
+   rollback and fresh import (85,500 keys). A separate PG 17.9 rehearsal
+   starting from LOC 5 preserved 77,698 original rows with synthetic scores
+   and revisions, added 9,641 IDs and left 228 old IDs inactive. Of 87,339
+   stored IDs, 87,111 were active and 84,133 eligible. Actual counts vary.
+2. Pause Render, Vercel, crossword builds and classifier writes. Back up
+   words, sequences, classifier history and private schema. Confirm restore.
+   Production has no Flyway history. On PostgreSQL 15+ run Database Operations
+   → `run-migrations` with `V6,V7` if through V5, or `V7` if V6 already exists.
+   V7 starts with empty active keys. Run `import-loc` on the same commit.
+   One transaction replaces private data and inserts only missing
+   (word, type, gender) keys. Existing matching IDs share paradigms and
+   retain individual scores. No changes to existing words or their schema.
+   New IDs receive the DB default rarity 4 pending external classification.
+3. Compare original rows and revisions with backup. Check counts by type
+   and rarity. Verify RLS and Render SELECT on public.words, public.loc_words,
+   public.generation_words, loc_private.active_keys and loc_private.loc_consensus.
+   Supabase API roles receive read grants on the views. Run the exports below.
+   Smoke-test both clients, restart Render to refresh counts and promote the
+   shared API source separately. Keep the approved artifacts for recovery.
+4. To revert, stop writes and revert both consumers first. Run
+   `scripts/rollback-loc.sql` to remove the views, private inventory and
+   morphology. All words and loc_private.loc6_added_ids survive. A full
+   return to the prior inventory requires the coordinated backup.
+
+## Classifier and crossword exports
+
+Use a privileged read connection after activation. Keep exports private.
+
+```sh
+mkdir -p build/loc6-export
+psql -X -q -v ON_ERROR_STOP=1 -f scripts/loc/export.sql > build/loc6-export/source.csv &&
+  python3 -B scripts/loc/export_consumers.py build/loc6-export/source.csv
+```
+
+- word-rarity-classifier can use classify.csv as the step 2 base CSV.
+  This batch includes every active ID added by LOC6, even after scoring.
+  Check history before scoring. Regenerate database fingerprints and approvals
+  after insertion. Keep full-table checks and promotion safeguards intact.
+- Regenerate exports after scoring. Pass `--words build/loc6-export/words.json`
+  to generator-rebus using an absolute path from another checkout. Its legacy
+  downloader reads all words, including retired IDs. Grid keys with competing
+  spelling, class, gender or rarity are set aside in conflicts.json. The
+  LOC5 rehearsal produced 75,258 usable keys and 5,735 conflicts.

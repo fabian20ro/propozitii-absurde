@@ -12,7 +12,7 @@ fun reportLoc(lines: Sequence<String>, csv: Appendable): List<LocRow> {
         val fields = line.split('\t')
         require(fields.size == 10 && fields.dropLast(1).none { ',' in it })
         val (marked, code, model, restrictions, word) = fields
-        val adjective = code == "A" || (code == "I" && model == "9")
+        val adjective = code == "A" || code == "PT" || (code == "I" && model == "9")
         val slots = if (adjective) listOf("f_sg", "m_pl", "f_pl") else listOf("sg_def", "pl", "pl_def")
         val baseline = if (adjective) LegacyBaseline.computeFeminine(word)
             else LegacyBaseline.computeArticulated(word, NounGender.valueOf(fields[5]))
@@ -21,7 +21,7 @@ fun reportLoc(lines: Sequence<String>, csv: Appendable): List<LocRow> {
             val form = fields[6 + index]
             val count = form.takeIf(String::isNotEmpty)?.let(WordUtils::computeSyllableNumber)
             val old = if (index == 0) baseline else ""
-            val source = if (form.isEmpty()) "" else "dexonline+LOC5"
+            val source = if (form.isEmpty()) "" else "dexonline+LOC6"
             csv.appendLine(listOf(word, code, model, slot, old, form, source, statuses[index],
                 marked, restrictions, count ?: "").joinToString(","))
             count
@@ -30,7 +30,7 @@ fun reportLoc(lines: Sequence<String>, csv: Appendable): List<LocRow> {
     }.toList()
 }
 
-fun writeLocImport(rows: List<LocRow>, sql: Appendable) {
+fun writeLocImport(rows: List<LocRow>, inventory: Sequence<String>, sql: Appendable, csv: Appendable) {
     sql.appendLine("\\set ON_ERROR_STOP on")
     sql.appendLine("BEGIN;")
     sql.appendLine("LOCK TABLE loc_private.loc_forms IN EXCLUSIVE MODE;")
@@ -42,23 +42,18 @@ fun writeLocImport(rows: List<LocRow>, sql: Appendable) {
         sql.appendLine((values + (count?.toString() ?: "\\N")).joinToString("\t"))
     }
     sql.appendLine("\\.")
-    sql.appendLine("REFRESH MATERIALIZED VIEW loc_private.loc_consensus;")
-    sql.appendLine("COMMIT;")
-}
-
-// Separate, opt-in seed script for a new local database. Never part of reimport.
-fun writeBootstrap(inventory: Sequence<String>, sql: Appendable, csv: Appendable) {
-    sql.appendLine("\\set ON_ERROR_STOP on")
-    sql.appendLine("BEGIN;")
-    sql.appendLine("LOCK TABLE public.words IN EXCLUSIVE MODE;")
-    sql.appendLine("DO $$ BEGIN IF EXISTS (SELECT FROM public.words) THEN RAISE EXCEPTION 'Existing inventory'; END IF; END $$;")
-    sql.appendLine("COPY public.words (word,type,gender,syllables,rhyme,first_letter) FROM STDIN;")
+    sql.appendLine("""CREATE TEMP TABLE IF NOT EXISTS loc_input (
+        word text, type text, gender text, syllables smallint, rhyme text, first_letter text,
+        marked text, code text, model text, restrictions text
+    ) ON COMMIT DROP;""")
+    sql.appendLine("COPY pg_temp.loc_input FROM STDIN;")
     inventory.forEach { line ->
+        require('\\' !in line && line.count { it == '\t' } == 3)
         val (marked, code, model, restrictions) = line.split('\t')
         val word = WordUtils.fixWordCharacters(marked)
         val type = when (code) {
-            "M", "F", "N", "MF" -> "N"
-            "A" -> "A"
+            "M", "F", "N", "MF", "IL" -> "N"
+            "A", "PT" -> "A"
             "V", "VT" -> "V"
             "I" -> if (model == "9") "A" else null
             else -> null
@@ -67,26 +62,29 @@ fun writeBootstrap(inventory: Sequence<String>, sql: Appendable, csv: Appendable
             csv.appendLine("$word,$code,$model,,,,,out_of_scope,$marked,$restrictions,")
         }
         if (type != null) {
-            require(word.isNotEmpty() && word.all { it.isLetter() })
-            val gender = if (type == "N") code.take(1) else "\\N"
+            require(word.isNotEmpty() && word.all { it.isLetter() || it == '-' })
+            val gender = when {
+                code == "IL" -> "F"
+                type == "N" -> code.take(1)
+                else -> "\\N"
+            }
             sql.appendLine(listOf(word, type, gender, WordUtils.computeSyllableNumber(word),
-                WordUtils.computeRhyme(word), word.first()).joinToString("\t"))
+                WordUtils.computeRhyme(word), word.first(), line).joinToString("\t"))
         }
     }
     sql.appendLine("\\.")
+    sql.appendLine("SELECT loc_private.activate_loc6();")
     sql.appendLine("COMMIT;")
 }
 
 fun main() {
-    val rows = File("build/loc.csv").bufferedWriter().use { csv ->
-        File("build/loc-inventory.tsv").useLines { inventory ->
-            File("build/bootstrap-empty.sql").bufferedWriter().use { sql ->
-                val rows = File("build/loc.tsv").useLines { reportLoc(it, csv) }
-                writeBootstrap(inventory, sql, csv)
-                rows
-            }
+    val inventory = File("build/loc-inventory.tsv").readLines()
+    require(inventory.size == 89755) { "Incomplete LOC 6.0 inventory" }
+    File("build/loc.csv").bufferedWriter().use { csv ->
+        val rows = File("build/loc.tsv").useLines { reportLoc(it, csv) }
+        require(rows.size == 79227) { "Incomplete LOC 6.0 paradigms" }
+        File("build/import-loc.sql").bufferedWriter().use { sql ->
+            writeLocImport(rows, inventory.asSequence(), sql, csv)
         }
     }
-    require(rows.size == 69862) { "Incomplete LOC 5.0 inventory" }
-    File("build/import-loc.sql").bufferedWriter().use { writeLocImport(rows, it) }
 }

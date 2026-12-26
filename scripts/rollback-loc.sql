@@ -1,7 +1,11 @@
--- After reverting BOTH consumers. Retain the source artifact for re-import.
+-- After reverting all consumers. Preserve every public.words row, including new IDs.
 BEGIN;
 DROP VIEW IF EXISTS public.generation_words;
+DROP VIEW IF EXISTS public.loc_words;
+DROP FUNCTION IF EXISTS loc_private.activate_loc6();
+DROP MATERIALIZED VIEW IF EXISTS loc_private.active_keys;
+DROP TABLE IF EXISTS loc_private.inventory;
 DROP MATERIALIZED VIEW IF EXISTS loc_private.loc_consensus;
 DROP TABLE IF EXISTS loc_private.loc_forms;
-DROP SCHEMA IF EXISTS loc_private;
+-- Keep loc_private.loc6_added_ids so the classifier can still identify inserted IDs.
 COMMIT;

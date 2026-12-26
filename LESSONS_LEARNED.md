@@ -61,6 +61,10 @@ Obsolete lessons move to Archive section at bottom (with date and reason). Never
 
 ## Romanian Morphology
 
+**[2026-12-26]** LOC 6.0 combines restriction flags (ASv, ASN, SN, SV). A single-letter restriction parser rejects ten entries. A normalized crossword key can represent different lemmas, so retain lexical IDs until clue selection.
+
+**[2026-12-26]** MF is a noun class using A paradigms in the historical [dexonline schema](https://github.com/mgax/DEXonline/blob/master/docs/schema.txt#L986-L992). Keep source POS and model separate. Modern M numbers can differ, and flat list membership alone does not prove a lexeme association.
+
 **[2026-12-26]** Verify displayed forms — A feminine alternation can change the first two letters (orb → oarbă). Check tautogram prefixes after agreement. Haiku must select by the syllables of the displayed form. Neuter singular uses masculine agreement.
 
 <!-- Format: **[YYYY-MM-DD]** Brief title — Explanation -->
@@ -132,6 +136,8 @@ Obsolete lessons move to Archive section at bottom (with date and reason). Never
 
 **[2026-07-29]** Shared API modules pin a public release and schema digest — Public module code must not depend on private control-plane access. Keep production adoption separate: a public merge changes source only; deployment requires a reviewed private source-lock promotion.
 ---
+
+**[2026-12-26]** LOC 6 inserts preserve individual rows but change classifier inventory fingerprints. Renew campaign checks after import. Use loc_words for active exports and generation_words for sentences. Verify pinned dump availability before V7.
 
 ## Archive
 

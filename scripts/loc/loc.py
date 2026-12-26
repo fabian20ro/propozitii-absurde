@@ -1,7 +1,8 @@
 """Resolve LOC N-Acc forms by exact marked lemma, class and model."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 import re
+from zipfile import ZipFile
 
 FOLD = str.maketrans("ăâîșț", "aaist", "'’")
 
@@ -14,23 +15,48 @@ SLOTS = {
     "M": (5, 3, 7),
     "F": (13, 11, 15),
     "A": (33, 27, 35),
-    "MF": (),
+    "MF": (29, 27, 31),
     "I": (84, 84, 84),
 }
 
 
+# LOC6 has only these four MF rows. MF uses canonical A, but remains a noun.
+# https://github.com/mgax/DEXonline/blob/master/docs/schema.txt#L986-L992
+# Audit against the pinned dump (never execute the downloaded SQL):
+# gzip -dc build/dex.sql.gz | LC_ALL=C grep -aE '^INSERT INTO `(Model|ModelDescription|Transform)`'
+# Model.id -> Transform.id per slot 29 / 27 / 31, ordered by applOrder:
+# 829 (A70.1) 3 / 18 / 2,18; 852 (A21.1) 3 / 2,24 / 5,24; 933 (A66.1) 3 / 2 / 5.
+# Require each rendered spelling to occur in the pinned LOC6 inflections.
+MF_FORMS = {
+    ("nănăș'el", "70.1"): ("nănășelul", "nănășei", "nănășeii"),
+    ("nânăș'el", "70.1"): ("nânășelul", "nânășei", "nânășeii"),
+    ("rec'ordman", "21.1"): ("recordmanul", "recordmeni", "recordmenii"),
+    ("red'actor", "66.1"): ("redactorul", "redactori", "redactorii"),
+}
+
+
 def parse(line):
-    match = re.fullmatch(r"(.+?)\s*([A-Z]+)\s+(\S+)\s*([A-Z]?)", line.strip())
+    match = re.fullmatch(r"(.+?)\s*([A-Z]+)\s+(\S+)(?:\s+([A-Za-z]+))?", line.strip())
     if not match:
         raise ValueError(line)
-    marked, code, model, restriction = match.groups()
+    marked, code, model, restriction = match.groups("")
     return marked.replace("’", "'"), code, model, restriction
 
 
+def supported(code, model):
+    # AM/AF/AN lack the full adjective paradigm required by generation.
+    return CANONICAL.get(code, code) in SLOTS and (code != "I" or model == "9")
+
+
 def resolve(lines, lexemes, forms):
+    return resolve_entries(map(parse, lines), lexemes, forms)
+
+
+def resolve_entries(entries, lexemes, forms, inventory=()):
     keys = {
         i: (marked, CANONICAL.get(code, code), model)
         for i, marked, code, model in lexemes
+        if supported(code, model)
     }
     models = {(code, model) for _, code, model in keys.values()}
     folded = defaultdict(set)
@@ -40,15 +66,23 @@ def resolve(lines, lexemes, forms):
     for i, slot, form in forms:
         if i in keys and slot in SLOTS[keys[i][1]]:
             index[keys[i], slot].add(form)
-    for line in lines:
-        marked, code, model, restriction = parse(line)
-        if code not in SLOTS or (code == "I" and model != "9"):
+    for (marked, model), triple in MF_FORMS.items():
+        models.add(("MF", model))
+        for slot, form in zip(SLOTS["MF"], triple):
+            if form in inventory:
+                index[(marked, "MF", model), slot].add(form)
+    for marked, source_code, model, restriction in entries:
+        code = CANONICAL.get(source_code, source_code)
+        if not supported(source_code, model):
             continue
         spellings = folded[marked.translate(FOLD), code, model]
         values, states = [], []
-        for n, slot in enumerate(SLOTS[code] or (None,) * 3):
+        for n, slot in enumerate(SLOTS[code]):
             candidates = index.get(((marked, code, model), slot), set())
-            if restriction == ("P" if n == 0 else "S"):
+            definite = code not in ("A", "I") and n != 1
+            if ("P" if n == 0 else "S") in restriction or (
+                "E" if definite else "A"
+            ) in restriction:
                 state = "forbidden"
             elif len(candidates) > 1:
                 state = "ambiguous"
@@ -65,7 +99,7 @@ def resolve(lines, lexemes, forms):
         gender = "" if code in ("A", "I") else code[0]
         yield (
             marked,
-            code,
+            source_code,
             model,
             restriction,
             marked.replace("'", ""),
@@ -100,29 +134,43 @@ def records(lines, table, width):
                 yield row
 
 
+def prepare(lines, dump, inventory):
+    entries = [parse(line) for line in lines]
+    counts = Counter(entries)
+    duplicates = [(*key, n) for key, n in counts.items() if n > 1]
+    return entries, list(extract_entries(counts, dump, inventory)), duplicates
+
+
 def extract(lines, dump, inventory):
+    return extract_entries(map(parse, lines), dump, inventory)
+
+
+def extract_entries(entries, dump, inventory):
     lexemes = (
         (int(r[0]), r[1], r[14], r[15])
         for r in records(dump, "Lexeme", 23)
-        if (r[14] in SLOTS or r[14] in CANONICAL)
-        and r[17] == "0"
-        and (r[14] != "I" or r[15] == "9")
+        if r[17] == "0"
     )
     forms = (
         (int(r[4]), int(r[5]), r[2])
         for r in records(dump, "InflectedForm", 10)
         if r[8:] == ["0", "0"] and r[2] in inventory
     )
-    return resolve(lines, lexemes, forms)
+    return resolve_entries(entries, lexemes, forms, inventory)
+
+
+def prepare_archives(base_zip, forms_zip, dump):
+    with ZipFile(base_zip) as archive:
+        lines = archive.read("loc-baza-6.0.txt").decode().splitlines()
+    with ZipFile(forms_zip) as archive:
+        inventory = set(archive.read("loc-flexiuni-6.0.txt").decode().splitlines())
+    return prepare(lines, dump, inventory)
 
 
 if __name__ == "__main__":
     import gzip
     from pathlib import Path
-    from zipfile import ZipFile
 
-    with ZipFile("build/loc-flexiuni-5.0.zip") as archive:
-        inventory = set(archive.read("loc-flexiuni-5.0.txt").decode().splitlines())
     with gzip.open("build/dex.sql.gz") as sql:
         dump = [
             line.decode()
@@ -131,12 +179,15 @@ if __name__ == "__main__":
                 (b"INSERT INTO `Lexeme`", b"INSERT INTO `InflectedForm`")
             )
         ]
-    with open("src/main/resources/words.txt", encoding="utf8") as lines:
-        lines = list(lines)
-    rows = list(extract(lines, dump, inventory))
-    Path("build/loc-inventory.tsv").write_text(
-        "".join("\t".join(parse(line)) + "\n" for line in lines), encoding="utf8"
+    entries, rows, duplicates = prepare_archives(
+        "build/loc-baza-6.0.zip", "build/loc-flexiuni-6.0.zip", dump
     )
-    Path("build/loc.tsv").write_text(
-        "".join("\t".join(row) + "\n" for row in rows), encoding="utf8"
-    )
+    for name, records_to_write in [
+        ("loc-inventory", entries),
+        ("loc", rows),
+        ("loc-duplicates", duplicates),
+    ]:
+        Path(f"build/{name}.tsv").write_text(
+            "".join("\t".join(map(str, row)) + "\n" for row in records_to_write),
+            encoding="utf8",
+        )
