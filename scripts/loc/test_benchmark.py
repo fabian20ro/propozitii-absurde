@@ -69,23 +69,25 @@ class BenchmarkTest(unittest.TestCase):
             self.assertEqual(cell["baseline"]["attempts"], attempts)
         self.assertEqual(cells["vercel"]["1-5"]["minimalist"]["baseline"]["success"], 3)
 
-    def fill(self):
+    def fill(self, extra_nouns=0, duplicate_verb=False):
         forms = []
         keys = []
         with self.inventory.open("a") as out:
-            for i, pos in enumerate("NNNNAAAAVVVV", 10):
-                word = f"pa{chr(97 + i)}"
-                gender = "F" if pos == "N" else ""
-                out.write(f"{i},{word},{pos},{gender},2,False,existing\n")
+            for i, pos in enumerate("N" * extra_nouns + "NNNNAAAAVVVV", 10):
+                prefix = "ze" if i < 10 + extra_nouns else "pa"
+                suffix = 18 if duplicate_verb and i == 20 else i
+                word = prefix + chr(97 + suffix - 10)
+                noun_class = "F" if pos == "N" else ""
+                out.write(f"{i},{word},{pos},{noun_class},2,False,existing\n")
                 for path in self.root.glob("*/source.csv"):
                     with path.open("a") as f:
-                        f.write(f"{i},{word},{pos},{gender},2,f\n")
+                        f.write(f"{i},{word},{pos},{noun_class},2,f\n")
                 keys.append(
                     "\t".join(
                         [
                             word,
                             pos,
-                            gender or r"\N",
+                            noun_class or r"\N",
                             "3",
                             str(i % 2),
                             "p",
@@ -105,12 +107,12 @@ class BenchmarkTest(unittest.TestCase):
                                 "1",
                                 "",
                                 word,
-                                gender,
+                                noun_class,
                                 word + "a",
                                 "",
                                 "",
                                 "ok",
-                                "5" if gender else "4",
+                                "5" if noun_class else "4",
                             ]
                         )
                     )
@@ -171,3 +173,24 @@ class BenchmarkTest(unittest.TestCase):
         write_exports(path)
         with self.assertRaisesRegex(ValueError, "level change"):
             self.report()
+
+    def test_seed_iterator_is_replayed_for_every_cell(self):
+        report = measure(self.root, self.inventory, self.sql, iter(range(41, 44)))
+        for ranges in report["cells"].values():
+            for group in ranges.values():
+                for variants in group.values():
+                    for cell in variants.values():
+                        self.assertEqual(cell["success_delta"]["n"], 3)
+
+    def test_equivalent_verb_ids_cannot_fill_both_rhyme_slots(self):
+        self.fill(duplicate_verb=True)
+        for ranges in self.report()["cells"].values():
+            self.assertEqual(ranges["1-2"]["mirror"]["baseline"]["failures"], {"V": 3})
+
+    def test_cached_prefix_can_succeed_outside_vercel_window(self):
+        self.fill(extra_nouns=11)
+        cells = self.report()["cells"]
+        self.assertEqual(cells["render"]["1-2"]["tautogram"]["baseline"]["success"], 3)
+        self.assertEqual(
+            cells["vercel"]["1-2"]["tautogram"]["baseline"]["failures"], {"prefix": 3}
+        )

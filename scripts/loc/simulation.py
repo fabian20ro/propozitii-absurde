@@ -224,6 +224,7 @@ def compare(draws, reference, scale, baseline, kind):
 
 
 def simulate(words, scales, seeds):
+    seeds = tuple(seeds)
     cells = {"render": {}, "vercel": {}}
     for lo, hi in RANGES:
         pools = {
