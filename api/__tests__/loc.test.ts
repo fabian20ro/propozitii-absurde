@@ -1,5 +1,10 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import handler, { configureRuntime } from "../../shared-api/src/domain.js";
+
+beforeEach(() => {
+  vi.spyOn(Math, "random").mockReturnValue(0);
+});
+afterEach(() => vi.restoreAllMocks());
 
 // Same neuter haiku fixture as Render's V101. Keep PostgREST offline.
 const neuter = [
@@ -29,13 +34,12 @@ async function generate(rows: Record<string, string | number | undefined>[], typ
       if (filter.startsWith("like.")) return String(row[key]).startsWith(filter.slice(5, -1));
       return true;
     }));
-    if (url.searchParams.has("or") || url.searchParams.get("select") === "prefix") {
-      const offset = Number(url.searchParams.get("offset"));
-      return Response.json(matches.slice(offset, offset + 1000));
+    if (init?.method === "HEAD") {
+      return new Response(null, { headers: { "content-range": "*/" + matches.length } });
     }
-    return init?.method === "HEAD"
-      ? new Response(null, { headers: { "content-range": "*/" + matches.length } })
-      : Response.json(matches);
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Math.min(1000, Number(url.searchParams.get("limit") ?? 1000));
+    return Response.json(matches.slice(offset, offset + limit));
   });
   const result = await handler({ method: "GET", headers: {}, query: { type } }, {
     setHeader() {},
@@ -161,18 +165,26 @@ it("never substitutes a lemma or imperfect when present is outside the range", a
 
 it("skips a rhyme supplied by two IDs with the same displayed spelling", async () => {
   const duplicate = { tense: "imperfect", word: "lucra", rhyme: "cra" };
-  const rng = vi.spyOn(Math, "random").mockReturnValue(0);
-  try {
-    const text = await generate([duplicate, duplicate, ...verseRows], "mirror");
-    expect(text.split("<br/>")).toHaveLength(4);
-    expect(text).not.toContain("lucra");
-  } finally {
-    rng.mockRestore();
-  }
+  const text = await generate([duplicate, duplicate, ...verseRows], "mirror");
+  expect(text.split("<br/>")).toHaveLength(4);
+  expect(text).not.toContain("lucra");
 });
 
 it("links the displayed present form and keeps the verse breaks", async () => {
   const html = await generate(neuter, "haiku", true);
   expect(html).toContain('href="https://dexonline.ro/definitie/cite%C8%99te"');
   expect(html).toContain(">citește</a><br/>");
+});
+
+it("honors the sampled present offset after filtering by tense", async () => {
+  vi.mocked(Math.random).mockReturnValue(0.99);
+  const rows = [...neuter, { tense: "present", word: "dansează", syllables: 3 }];
+  expect(await generate(rows)).toBe("Televizorul<br/>Miraculos dansează<br/>Calculatorul.");
+});
+
+it("finds the second rhyme group beyond the first thousand imperfect forms", async () => {
+  const duplicates = Array.from({ length: 1000 }, () => ({
+    tense: "imperfect", word: "lucra", rhyme: "cra",
+  }));
+  expect((await generate([...duplicates, ...verseRows], "mirror")).split("<br/>")).toHaveLength(4);
 });
