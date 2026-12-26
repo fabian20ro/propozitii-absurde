@@ -40,10 +40,13 @@ class Evidence:
         self.keys = set(by_id.values())
         self.classes = {(k[0], k[2]) for k in self.keys}
         self.models = {k[:3] for k in self.keys}
-        self.index = defaultdict(set)
+        self.index = defaultdict(dict)
         for i, slot, word in forms:
             if i in by_id and word in inventory:
-                self.index[by_id[i], slot].add(word)
+                self.index[by_id[i], slot].setdefault(word, set()).add(i)
+
+    def witnesses(self, key, slot, word):
+        return sorted(self.index[key, slot][word])
 
     def missing_reason(self, key):
         if key in self.keys:
@@ -276,14 +279,19 @@ def read_evidence(root, entries):
 SNAPSHOT = "loc6-rehearsal/rebus-source.csv"
 
 
-def run(root, pins):
-    required = {
-        SNAPSHOT,
-        "import-loc.sql",
-        "dex.sql.gz",
-        "loc-baza-6.0.zip",
-        "loc-flexiuni-6.0.zip",
-    }
+SOURCE_FILES = {"dex.sql.gz", "loc-baza-6.0.zip", "loc-flexiuni-6.0.zip"}
+
+
+def source_pins():
+    pins = {}
+    for line in Path(__file__).with_name("sources.sha256").read_text().splitlines():
+        digest, path = line.split()
+        pins[Path(path).name] = digest
+    return pins
+
+
+def verify_inputs(root, pins, extra=()):
+    required = SOURCE_FILES.union(extra)
     missing = required.difference(pins)
     if missing:
         raise ValueError(f"Missing SHA256 for {sorted(missing)}")
@@ -291,6 +299,10 @@ def run(root, pins):
         with (root / name).open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                 raise ValueError(f"SHA256 mismatch for {name}")
+
+
+def run(root, pins):
+    verify_inputs(root, pins, (SNAPSHOT, "import-loc.sql"))
     with ZipFile(root / "loc-baza-6.0.zip") as archive:
         source = archive.read("loc-baza-6.0.txt").decode().splitlines()
     with (root / "import-loc.sql").open(encoding="utf8") as sql:
@@ -315,9 +327,9 @@ if __name__ == "__main__":
     pins = {
         SNAPSHOT: "cde43eb0a020403ab255855cb885d766f6d8902012ecf3000aaeee4a8834ac2b"
     }
-    for manifest in ("sources.sha256", "outputs.sha256"):
-        for line in Path(__file__).with_name(manifest).read_text().splitlines():
-            digest, path = line.split()
-            if manifest == "sources.sha256" or path == "build/import-loc.sql":
-                pins[Path(path).name] = digest
+    pins.update(source_pins())
+    for line in Path(__file__).with_name("outputs.sha256").read_text().splitlines():
+        digest, path = line.split()
+        if path == "build/import-loc.sql":
+            pins["import-loc.sql"] = digest
     print(json.dumps(run(Path("build"), pins), indent=2, sort_keys=True))

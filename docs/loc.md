@@ -218,3 +218,9 @@ PYTHONPATH=build/loc-contract REBUS_CONTRACT=1 python3 -B -m unittest discover s
 ```
 
 See the [offline sentence trial](loc6-benchmark.md) for private inputs and results.
+
+## Verb forms
+
+[Offline verb extraction](loc6-verbs.md) records third-person singular
+present and imperfect evidence separately. The existing nominal import,
+database views and both generators remain unchanged.
