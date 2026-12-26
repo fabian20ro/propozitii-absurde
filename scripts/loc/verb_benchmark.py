@@ -5,7 +5,7 @@ import json
 from collections import Counter
 from dataclasses import replace
 
-from simulation import RANGES, TEMPLATES, Pool, compare, display, trials
+from simulation import RANGES, Pool, compare, display, templates_for, trials
 
 
 def surfaces(words, forms, tense):
@@ -92,9 +92,7 @@ def compare_tenses(words, scale, forms, seeds):
         for backend in cells:
             group = cells[backend][f"{lo}-{hi}"] = {}
             samples = examples[backend][f"{lo}-{hi}"] = {}
-            for kind in TEMPLATES:
-                if kind == "minimalist" and backend == "render":
-                    continue
+            for kind in templates_for(backend):
                 group[kind], samples[kind] = compare_template(
                     pools, backend, kind, seeds, scale
                 )
