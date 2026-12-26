@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import handler, { configureRuntime } from "../../shared-api/src/domain.js";
 
 // Same neuter haiku fixture as Render's V101. Keep PostgREST offline.
@@ -6,23 +6,30 @@ const neuter = [
   { type: "N", word: "calculator", gender: "N", articulated: "calculatorul", articulated_syllables: 5 },
   { type: "N", word: "televizor", gender: "N", articulated: "televizorul", articulated_syllables: 5 },
   { type: "A", word: "miraculos", feminine: "miraculoasă", syllables: 4, feminine_syllables: 5 },
-  { type: "V", word: "respiră", syllables: 3 },
+  { type: "V", word: "respira", syllables: 3 },
+  { type: "V", word: "citi", syllables: 2 },
+  { tense: "imperfect", word: "citea", syllables: 2, rhyme: "tea" },
+  { tense: "present", word: "citește", syllables: 3 },
 ];
 
-async function generate(rows: Record<string, string | number | undefined>[], type = "haiku") {
+async function generate(rows: Record<string, string | number | undefined>[], type = "haiku", html = false) {
   configureRuntime({
     SUPABASE_URL: "https://example.invalid",
     SUPABASE_PUBLISHABLE_KEY: "offline",
   }, async (input, init) => {
     const url = new URL(String(input));
-    if (url.pathname !== "/rest/v1/generation_words") return new Response(null, { status: 403 });
-    const matches = rows.filter(row => Array.from(url.searchParams).every(([key, filter]) => {
+    const verbs = url.pathname === "/rest/v1/generation_verbs";
+    if (!verbs && url.pathname !== "/rest/v1/generation_words") return new Response(null, { status: 403 });
+    const matches = rows.filter(row => Boolean(row.tense) === verbs && Array.from(url.searchParams).every(([key, filter]) => {
+      if (filter.startsWith("gte.")) return Number(row[key] ?? 2) >= Number(filter.slice(4));
+      if (filter.startsWith("lte.")) return Number(row[key] ?? 2) <= Number(filter.slice(4));
+      if (filter.startsWith("in.")) return filter.slice(4, -1).split(",").includes(String(row[key]));
       if (filter.startsWith("eq.")) return String(row[key]) === filter.slice(3);
       if (filter.startsWith("neq.")) return row[key] !== filter.slice(4);
       if (filter.startsWith("like.")) return String(row[key]).startsWith(filter.slice(5, -1));
       return true;
     }));
-    if (url.searchParams.has("or")) {
+    if (url.searchParams.has("or") || url.searchParams.get("select") === "prefix") {
       const offset = Number(url.searchParams.get("offset"));
       return Response.json(matches.slice(offset, offset + 1000));
     }
@@ -37,11 +44,11 @@ async function generate(rows: Record<string, string | number | undefined>[], typ
       return { end() {}, json: body => body };
     },
   }) as Record<string, string>;
-  return result[type].replace(/<\/?a\b[^>]*>/g, "");
+  return html ? result[type] : result[type].replace(/<\/?a\b[^>]*>/g, "");
 }
 
 it("uses the four-syllable masculine adjective for neuter singular in the LOC view", async () => {
-  expect(await generate(neuter)).toBe("Calculatorul<br/>Miraculos respiră<br/>Televizorul.");
+  expect(await generate(neuter)).toBe("Calculatorul<br/>Miraculos citește<br/>Televizorul.");
 });
 
 const unsatisfied = "Nu există suficiente cuvinte pentru nivelul de raritate ales.";
@@ -58,7 +65,7 @@ it("rejects a feminine line with a three-syllable adjective", async () => {
     { type: "N", word: "locomotivă", gender: "F", articulated: "locomotiva", articulated_syllables: 5 },
     { type: "N", word: "motocicletă", gender: "F", articulated: "motocicleta", articulated_syllables: 5 },
     { type: "A", word: "albastru", feminine: "albastră", syllables: 3, feminine_syllables: 3 },
-    { type: "V", word: "respiră", syllables: 3 },
+    { tense: "present", word: "citește", syllables: 3 },
   ];
   expect(await generate(rows)).toBe(unsatisfied);
 });
@@ -67,8 +74,10 @@ it("finds a tautogram when the first matching verb is beyond the PostgREST page 
   const rows = [
     { type: "N", word: "masă", gender: "F", articulated: "masa" },
     { type: "N", word: "mare", gender: "F", articulated: "marea" },
-    ...Array.from({ length: 998 }, () => ({ type: "A", word: "mare", feminine: "mare" })),
-    { type: "V", word: "marchează" },
+    { type: "A", word: "mare", feminine: "mare" },
+    { type: "N", word: "ban", gender: "M", articulated: "banul" },
+    ...Array.from({ length: 1000 }, () => ({ tense: "present", word: "bate", prefix: "ba" })),
+    { tense: "present", word: "marchează", prefix: "ma" },
   ];
   expect(await generate(rows, "tautogram")).toBe("Masa mare marchează marea.");
 });
@@ -78,7 +87,7 @@ it("declines a tautogram if the displayed feminine form changes its prefix", asy
     { type: "N", word: "oră", gender: "F", articulated: "ora" },
     { type: "N", word: "orchestră", gender: "F", articulated: "orchestra" },
     { type: "A", word: "orb", feminine: "oarbă" },
-    { type: "V", word: "ordonează" },
+    { tense: "present", word: "ordonează", prefix: "or" },
   ];
   expect(await generate(rows, "tautogram")).toBe(unsatisfied);
 });
@@ -87,12 +96,12 @@ it("keeps probing when two noun rows share one spelling", async () => {
   const rows = [
     { type: "N", word: "barem", gender: "N", articulated: "baremul" },
     { type: "N", word: "barem", gender: "N", articulated: "baremul" },
-    { type: "V", word: "bate" },
+    { tense: "present", word: "bate", prefix: "ba" },
     ...Array.from({ length: 997 }, () => ({ type: "A", word: "banal", feminine: "banală" })),
     { type: "N", word: "masă", gender: "F", articulated: "masa" },
     { type: "N", word: "mare", gender: "F", articulated: "marea" },
     { type: "A", word: "mare", feminine: "mare" },
-    { type: "V", word: "marchează" },
+    { tense: "present", word: "marchează", prefix: "ma" },
   ];
   expect(await generate(rows, "tautogram")).toBe("Masa mare marchează marea.");
 });
@@ -103,19 +112,67 @@ it("renders the same single-line comparison as Render", async () => {
 
 it("uses care and the subject's gender in a definition", async () => {
   const rows = [...neuter, {type:"N", word:"zi", gender:"F", articulated:"ziua"}];
-  expect(await generate(rows, "definition")).toBe("CALCULATOR: televizorul miraculos care respiră ziua.");
+  expect(await generate(rows, "definition")).toBe("CALCULATOR: televizorul miraculos care citește ziua.");
 });
 
+const verseRows = [
+  ...neuter,
+  { type: "N", word: "zi", gender: "F", articulated: "ziua" },
+  { type: "N", word: "fată", gender: "F", articulated: "fata" },
+  { type: "A", word: "corect", feminine: "corectă" },
+  { type: "A", word: "greu", feminine: "grea" },
+  { type: "A", word: "vesel", feminine: "veselă" },
+  { tense: "imperfect", word: "vedea", rhyme: "dea" },
+  { tense: "imperfect", word: "cădea", rhyme: "dea" },
+  { tense: "imperfect", word: "mergea", rhyme: "gea" },
+  { tense: "imperfect", word: "fugea", rhyme: "gea" },
+];
+
 it("agrees both pairs on each line of a distih", async () => {
-  const rows = [...neuter,
-    { type: "N", word: "zi", gender: "F", articulated: "ziua" },
-    { type: "N", word: "fată", gender: "F", articulated: "fata" },
-    { type: "A", word: "corect", feminine: "corectă" },
-    { type: "A", word: "greu", feminine: "grea" },
-    { type: "A", word: "vesel", feminine: "veselă" },
-    { type: "V", word: "vede" },
-  ];
-  expect(await generate(rows, "distih")).toBe(
-    "Calculatorul miraculos respiră televizorul corect.<br/>Ziua grea vede fata veselă."
+  expect(await generate(verseRows, "distih")).toBe(
+    "Calculatorul miraculos citea televizorul corect.<br/>Ziua grea vedea fata veselă."
   );
+});
+
+it("selects four distinct imperfect forms in ABBA order", async () => {
+  const text = await generate(verseRows, "mirror");
+  const verbs = text.split("<br/>").map(line => line.split(" ").pop()!.slice(0, -1));
+  expect([...verbs].sort()).toEqual(["cădea", "fugea", "mergea", "vedea"]);
+  const endings = verbs.map(word => word.slice(-3));
+  expect(endings).toEqual([...endings].reverse());
+});
+
+it("uses the displayed prefix even when the infinitive starts differently", async () => {
+  const rows = [
+    { type: "N", word: "casă", gender: "F", articulated: "casa" },
+    { type: "N", word: "cale", gender: "F", articulated: "calea" },
+    { type: "A", word: "calm", feminine: "calmă" },
+    { type: "V", word: "cădea" },
+    { tense: "imperfect", word: "cădea", prefix: "că" },
+    { tense: "present", word: "cade", prefix: "ca" },
+  ];
+  expect(await generate(rows, "tautogram")).toBe("Casa calmă cade calea.");
+});
+
+it("never substitutes a lemma or imperfect when present is outside the range", async () => {
+  const rows = neuter.map(row => row.tense === "present" ? { ...row, rarity_level: 5 } : row);
+  expect(await generate(rows)).toBe(unsatisfied);
+});
+
+it("skips a rhyme supplied by two IDs with the same displayed spelling", async () => {
+  const duplicate = { tense: "imperfect", word: "lucra", rhyme: "cra" };
+  const rng = vi.spyOn(Math, "random").mockReturnValue(0);
+  try {
+    const text = await generate([duplicate, duplicate, ...verseRows], "mirror");
+    expect(text.split("<br/>")).toHaveLength(4);
+    expect(text).not.toContain("lucra");
+  } finally {
+    rng.mockRestore();
+  }
+});
+
+it("links the displayed present form and keeps the verse breaks", async () => {
+  const html = await generate(neuter, "haiku", true);
+  expect(html).toContain('href="https://dexonline.ro/definitie/cite%C8%99te"');
+  expect(html).toContain(">citește</a><br/>");
 });

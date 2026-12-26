@@ -220,7 +220,27 @@ See the [offline sentence trial](loc6-benchmark.md) for private inputs and resul
 
 [Offline verb extraction](loc6-verbs.md) records third-person singular
 present and imperfect evidence separately. The [tense benchmark](loc6-verb-benchmark.md)
-compares policies. Template changes are outside this migration.
+compares policies. Render and Vercel use the following mixed policy.
+
+| Template | Indicative third-person singular | Selection constraint |
+|---|---|---|
+| Definition | Present | Subject followed by care and verb |
+| Haiku | Present | Three syllables in the displayed verb |
+| Tautogram | Present | Same first two letters after inflection |
+| Distih | Imperfect | Two different displayed verbs |
+| Mirror | Imperfect | ABBA, four different displayed verbs |
+
+Comparison keeps the fixed copula and Vercel minimalist has no verb.
+Both generators filter by the original ID’s rarity. An unavailable slot
+never falls back to another tense or the lemma. A verified form can
+coincide with the lemma. Dexonline links use the displayed form.
+No semantic, transitivity or reflexivity constraints are applied.
+
+Two details differ from the offline trial. Mirror now requires at least
+two distinct spellings per rhyme group to match the exclusion rule.
+Vercel probes the two views in parallel with separate 1,000-row pages
+ordered by ID. The benchmark models one combined stream. Its rates are
+estimates for the simulated policies.
 
 The Kotlin importer stages both tenses for every exact verb spelling in
 the same transaction as the nominal forms and inventory. V9 checks the

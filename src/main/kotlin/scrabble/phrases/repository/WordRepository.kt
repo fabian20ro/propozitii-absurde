@@ -11,6 +11,10 @@ import scrabble.phrases.words.NounGender
 import scrabble.phrases.words.Verb
 import java.util.concurrent.ThreadLocalRandom
 
+enum class VerbTense(val key: String) {
+    PRESENT("present"), IMPERFECT("imperfect")
+}
+
 @Startup
 @ApplicationScoped
 class WordRepository(private val dataSource: DataSource) {
@@ -29,7 +33,7 @@ class WordRepository(private val dataSource: DataSource) {
     fun initCounts() {
         dataSource.connection.use { conn ->
             // Count per (type, maxRarity) cumulatively from exact rarity buckets.
-            conn.prepareStatement("SELECT type, rarity_level, COUNT(*) AS cnt FROM generation_words GROUP BY type, rarity_level").use { stmt ->
+            conn.prepareStatement("SELECT type, rarity_level, COUNT(*) AS cnt FROM $SELECTION_ROWS GROUP BY type, rarity_level").use { stmt ->
                 stmt.executeQuery().use { rs ->
                     val buckets = mutableMapOf<String, MutableMap<Int, Int>>()
                     while (rs.next()) {
@@ -40,20 +44,20 @@ class WordRepository(private val dataSource: DataSource) {
                     }
 
                     val map = mutableMapOf<Pair<String, Int>, Int>()
-                    listOf("N", "A", "V").forEach { type ->
+                    listOf("N", "A", VerbTense.PRESENT.key, VerbTense.IMPERFECT.key).forEach { type ->
                         var running = 0
                         for (rarity in 1..MAX_RARITY) {
                             running += buckets[type]?.get(rarity) ?: 0
                             map[type to rarity] = running
                         }
-                        check(running > 0) { "No eligible $type rows in generation_words. Check the LOC import." }
+                        check(running > 0) { "No eligible $type rows. Check the LOC import." }
                     }
                     countsByTypeMaxRarity = map
                 }
             }
 
             countsByTypeSyllablesMaxRarity = loadCumulativeDimensionCounts(
-                conn, "SELECT type, syllables, rarity_level, COUNT(*) AS cnt FROM generation_words GROUP BY type, syllables, rarity_level", "syllables"
+                conn, "SELECT type, syllables, rarity_level, COUNT(*) AS cnt FROM $SELECTION_ROWS GROUP BY type, syllables, rarity_level", "syllables"
             )
             countsByTypeArticulatedSyllablesMaxRarity = loadCumulativeDimensionCounts(
                 conn, "SELECT type, articulated_syllables, rarity_level, COUNT(*) AS cnt FROM generation_words WHERE articulated_syllables IS NOT NULL GROUP BY type, articulated_syllables, rarity_level", "articulated_syllables"
@@ -95,12 +99,16 @@ class WordRepository(private val dataSource: DataSource) {
         }
     }
 
+    // Mirror excludes displayed spellings, even when several IDs share one.
+    private fun rhymePool(type: String) = if (type == "V") VerbTense.IMPERFECT.key else type
+    private fun rhymeGroupSize(type: String) = if (type == "V") "COUNT(DISTINCT word)" else "COUNT(*)"
+
     private fun loadRhymeGroups(type: String, minCount: Int, maxRarity: Int): List<String> {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT rhyme FROM generation_words WHERE type=? AND rarity_level<=? GROUP BY rhyme HAVING COUNT(*) >= ?"
+                "SELECT rhyme FROM $SELECTION_ROWS WHERE type=? AND rarity_level<=? GROUP BY rhyme HAVING ${rhymeGroupSize(type)} >= ?"
             ).use { stmt ->
-                stmt.setString(1, type)
+                stmt.setString(1, rhymePool(type))
                 stmt.setInt(2, maxRarity)
                 stmt.setInt(3, minCount)
                 stmt.executeQuery().use { rs ->
@@ -117,8 +125,8 @@ class WordRepository(private val dataSource: DataSource) {
             conn.prepareStatement(
                 """
                 SELECT LEFT(word, 2) AS prefix
-                FROM generation_words
-                WHERE LENGTH(word) >= 2 AND rarity_level <= ?
+                FROM $SELECTION_ROWS
+                WHERE type IN ('N', 'A', 'present') AND LENGTH(word) >= 2 AND rarity_level <= ?
                 GROUP BY LEFT(word, 2)
                 HAVING COUNT(DISTINCT type) = 3 AND COUNT(DISTINCT CASE WHEN type='N' THEN word END) >= 2
                 """.trimIndent()
@@ -286,23 +294,22 @@ class WordRepository(private val dataSource: DataSource) {
         )
     }
 
-    fun getRandomVerb(minRarity: Int = 1, maxRarity: Int = DEFAULT_MAX_RARITY, exclude: Set<String> = emptySet()): Verb {
+    fun getRandomVerb(tense: VerbTense, minRarity: Int = 1, maxRarity: Int = DEFAULT_MAX_RARITY, exclude: Set<String> = emptySet()): Verb {
         val min = clampRarity(minRarity)
         val max = clampRarity(maxRarity)
         if (exclude.isNotEmpty()) {
             val notIn = notInClause(exclude.size)
             return queryVerb(
-                "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
-                min, max, *exclude.toTypedArray()
+                "SELECT word, syllables, rhyme FROM generation_verbs WHERE tense=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                tense.key, min, max, *exclude.toTypedArray()
             ) ?: throw IllegalStateException("No verbs found in database for rarity ${rarityDesc(min, max)}")
         }
-        val count = rangeCount(countsByTypeMaxRarity, "V", min, max)
+        val count = rangeCount(countsByTypeMaxRarity, tense.key, min, max)
         debugSelection("count_offset", "V", min, max, "count=$count exclude=0")
         if (count == 0) throw IllegalStateException("No verbs found in database for rarity ${rarityDesc(min, max)}")
         return queryVerb(
-            "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
-            min,
-            max,
+            "SELECT word, syllables, rhyme FROM generation_verbs WHERE tense=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            tense.key, min, max,
             randomOffset(count)
         ) ?: throw IllegalStateException("No verbs found in database for rarity ${rarityDesc(min, max)}")
     }
@@ -313,12 +320,12 @@ class WordRepository(private val dataSource: DataSource) {
         if (exclude.isNotEmpty()) {
             val notIn = notInClause(exclude.size)
             return queryVerb(
-                "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND rhyme=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                "SELECT word, syllables, rhyme FROM generation_verbs WHERE tense='imperfect' AND rhyme=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
                 rhyme, min, max, *exclude.toTypedArray()
             )
         }
         return queryVerb(
-            "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND rhyme=? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
+            "SELECT word, syllables, rhyme FROM generation_verbs WHERE tense='imperfect' AND rhyme=? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
             rhyme,
             min,
             max
@@ -328,11 +335,11 @@ class WordRepository(private val dataSource: DataSource) {
     fun getRandomVerbBySyllables(syllables: Int, minRarity: Int = 1, maxRarity: Int = DEFAULT_MAX_RARITY): Verb? {
         val min = clampRarity(minRarity)
         val max = clampRarity(maxRarity)
-        val count = rangeCountTriple(countsByTypeSyllablesMaxRarity, "V", syllables, min, max)
+        val count = rangeCountTriple(countsByTypeSyllablesMaxRarity, VerbTense.PRESENT.key, syllables, min, max)
         if (count == 0) return null
         debugSelection("count_offset_dim", "V", min, max, "dim=syllables value=$syllables count=$count")
         return queryVerb(
-            "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            "SELECT word, syllables, rhyme FROM generation_verbs WHERE tense='present' AND syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
             syllables,
             min,
             max,
@@ -406,8 +413,8 @@ class WordRepository(private val dataSource: DataSource) {
         val min = clampRarity(minRarity)
         val max = clampRarity(maxRarity)
         return queryVerb(
-            "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND word LIKE ? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
-            "$prefix%",
+            "SELECT word, syllables, rhyme FROM generation_verbs WHERE tense='present' AND prefix=? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
+            prefix,
             min,
             max
         )
@@ -416,9 +423,9 @@ class WordRepository(private val dataSource: DataSource) {
     private fun findTwoRhymeGroupsFromDb(type: String, minCount: Int, minRarity: Int, maxRarity: Int): Pair<String, String>? {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT rhyme FROM generation_words WHERE type=? AND rarity_level BETWEEN ? AND ? GROUP BY rhyme HAVING COUNT(*)>=? ORDER BY RANDOM() LIMIT 2"
+                "SELECT rhyme FROM $SELECTION_ROWS WHERE type=? AND rarity_level BETWEEN ? AND ? GROUP BY rhyme HAVING ${rhymeGroupSize(type)}>=? ORDER BY RANDOM() LIMIT 2"
             ).use { stmt ->
-                stmt.setString(1, type)
+                stmt.setString(1, rhymePool(type))
                 stmt.setInt(2, minRarity)
                 stmt.setInt(3, maxRarity)
                 stmt.setInt(4, minCount)
@@ -455,8 +462,8 @@ class WordRepository(private val dataSource: DataSource) {
             conn.prepareStatement(
                 """
                 SELECT LEFT(word, 2) AS prefix
-                FROM generation_words
-                WHERE LEFT(word, 2) IN ($placeholders) AND rarity_level BETWEEN ? AND ?
+                FROM $SELECTION_ROWS
+                WHERE type IN ('N', 'A', 'present') AND LEFT(word, 2) IN ($placeholders) AND rarity_level BETWEEN ? AND ?
                 GROUP BY LEFT(word, 2)
                 HAVING COUNT(DISTINCT type) = 3 AND COUNT(DISTINCT CASE WHEN type='N' THEN word END) >= 2
                 ORDER BY RANDOM() LIMIT 1
@@ -511,6 +518,13 @@ class WordRepository(private val dataSource: DataSource) {
     )
 
     companion object {
+        // Separate cumulative buckets per tense. Verb lemmas never enter a draw.
+        private const val SELECTION_ROWS = """(
+            SELECT word, CAST(type AS varchar) AS type, syllables, rhyme, rarity_level
+            FROM generation_words WHERE type IN ('N', 'A')
+            UNION ALL
+            SELECT word, tense, syllables, rhyme, rarity_level FROM generation_verbs
+        ) AS selections"""
         const val DEFAULT_MAX_RARITY = 4
         const val MAX_RARITY = 5
     }

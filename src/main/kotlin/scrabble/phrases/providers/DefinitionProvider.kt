@@ -1,5 +1,6 @@
 package scrabble.phrases.providers
 
+import scrabble.phrases.repository.VerbTense
 import scrabble.phrases.repository.WordRepository
 
 class DefinitionProvider(
@@ -14,7 +15,7 @@ class DefinitionProvider(
 
         try {
             val adj = repo.getRandomAdjective(minRarity = minRarity, maxRarity = maxRarity)
-            val verb = repo.getRandomVerb(minRarity = minRarity, maxRarity = maxRarity)
+            val verb = repo.getRandomVerb(VerbTense.PRESENT, minRarity = minRarity, maxRarity = maxRarity)
             val object_ = repo.getRandomNoun(minRarity = minRarity, maxRarity = maxRarity, exclude = setOf(defined.word, noun.word))
 
             return "${defined.word.uppercase()}: ${noun.articulated} ${adj.forGender(noun.gender)} care ${verb.word} ${object_.articulated}."

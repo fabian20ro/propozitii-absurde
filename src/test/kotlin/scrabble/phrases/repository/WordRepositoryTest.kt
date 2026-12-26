@@ -3,6 +3,8 @@ package scrabble.phrases.repository
 import io.agroal.api.AgroalDataSource
 import io.quarkus.test.junit.QuarkusTest
 import jakarta.inject.Inject
+import scrabble.phrases.providers.MirrorProvider
+import scrabble.phrases.providers.DistihProvider
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -96,5 +98,26 @@ class WordRepositoryTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun mirrorGroupsAndDrawsUseImperfectForms() {
+        val lines = MirrorProvider(repository, 1, 2).getSentence().split(" / ")
+        val verbs = lines.map { it.substringAfterLast(" ").dropLast(1) }
+        assertThat(verbs).containsExactlyInAnyOrder("mergea", "fugea", "vedea", "cădea")
+        val endings = verbs.map { it.takeLast(3) }
+        assertThat(endings).isEqualTo(endings.reversed())
+    }
+
+    @Test
+    fun distihUsesTwoDifferentImperfectFormsWithinRarityRange() {
+        val lines = DistihProvider(repository, 2, 2).getSentence().split(" / ")
+        val verbs = lines.map { it.split(" ")[2] }
+        assertThat(verbs).hasSize(2).doesNotHaveDuplicates().isSubsetOf("fugea", "cădea", "vedea")
+    }
+
+    @Test
+    fun twoIdsWithOneSpellingCannotSupplyBothEndsOfARhyme() {
+        assertThat(repository.findTwoRhymeGroups("V", 2, 2, 2)).isNull()
     }
 }
