@@ -5,6 +5,7 @@ import hashlib
 import io
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from pathlib import Path
 
 from export_consumers import FILES, HEADER, validated
 from simulation import simulate
@@ -94,7 +95,7 @@ def sources(root, inventory):
     return scales, active, len(seen) - len(active)
 
 
-def measure(root, inventory, sql, seeds):
+def eligible(root, inventory, sql):
     scales, active, inactive = sources(root, inventory)
     forms, keys = morphology(sql)
     coverage = Counter()
@@ -121,6 +122,11 @@ def measure(root, inventory, sql, seeds):
             Word(ident, base, pos, gender, syllables, rhyme, form, int(count), added)
         )
     coverage["eligible"] = len(words)
+    return words, scales, dict(coverage)
+
+
+def measure(root, inventory, sql, seeds):
+    words, scales, coverage = eligible(root, inventory, sql)
     availability = {}
     for variant, scale in scales.items():
         counts = Counter((w.pos, scale[w.id]) for w in words)
@@ -132,15 +138,8 @@ def measure(root, inventory, sql, seeds):
     )
 
 
-if __name__ == "__main__":
-    import argparse
-    import json
-    from pathlib import Path
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("handoff", type=Path)
-    args = parser.parse_args()
-    inventory = args.handoff.parent / "rehearsal/inventory.csv"
+def verified_paths(handoff):
+    inventory = handoff.parent / "rehearsal/inventory.csv"
     sql = Path("build/import-loc.sql")
     pins = {
         sql: next(
@@ -149,12 +148,23 @@ if __name__ == "__main__":
             if line.endswith("  build/import-loc.sql")
         ),
         inventory: "45423028219c5254d3cf24c6f9a5cd21a539f1c357e71cc63de7cef2d266cf2c",
-        args.handoff
+        handoff
         / "SHA256SUMS": "573d1979ca9e19ca21336345a80a176503b5204c3756d4bdbf41c518ce5de45a",
     }
     for path, digest in pins.items():
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-            parser.error(f"Snapshot mismatch for {path.name}")
+            raise ValueError(f"Snapshot mismatch for {path.name}")
+    return inventory, sql
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("handoff", type=Path)
+    args = parser.parse_args()
+    inventory, sql = verified_paths(args.handoff)
     print(
         json.dumps(
             measure(args.handoff, inventory, sql, range(41, 1041)),
