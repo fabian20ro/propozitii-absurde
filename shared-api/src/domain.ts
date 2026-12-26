@@ -350,7 +350,7 @@ async function randomRow<T extends WordRow>(
   let count: number | null | undefined = cache?.get(cKey);
 
   if (count === undefined) {
-    let countQ = client.from("words").select("word", { count: "exact", head: true });
+    let countQ = client.from("generation_words").select("word", { count: "exact", head: true });
     for (const f of filters) countQ = applyFilter(countQ, f);
     const resp = await countQ;
     requireSuccess(resp);
@@ -361,7 +361,7 @@ async function randomRow<T extends WordRow>(
 
   // Fetch one at random offset
   const offset = Math.floor(Math.random() * count);
-  let dataQ = client.from("words").select(select);
+  let dataQ = client.from("generation_words").select(select);
   for (const f of filters) dataQ = applyFilter(dataQ, f);
   const resp = await dataQ.range(offset, offset).limit(1);
   requireSuccess(resp);
@@ -371,7 +371,7 @@ async function randomRow<T extends WordRow>(
   // filters), retry once with a fresh count to handle small-pool edge cases.
   if ((!data || data.length === 0) && usedCachedCount) {
     cache?.delete(cKey);
-    let freshQ = client.from("words").select("word", { count: "exact", head: true });
+    let freshQ = client.from("generation_words").select("word", { count: "exact", head: true });
     for (const f of filters) freshQ = applyFilter(freshQ, f);
     const freshResp = await freshQ;
     requireSuccess(freshResp);
@@ -379,7 +379,7 @@ async function randomRow<T extends WordRow>(
     if (!freshCount) return null;
     if (cache) cache.set(cKey, freshCount);
     const retryOffset = Math.floor(Math.random() * freshCount);
-    let retryQ = client.from("words").select(select).range(retryOffset, retryOffset).limit(1);
+    let retryQ = client.from("generation_words").select(select).range(retryOffset, retryOffset).limit(1);
     for (const f of filters) retryQ = applyFilter(retryQ, f);
     const retryResp = await retryQ;
     requireSuccess(retryResp);
@@ -554,7 +554,7 @@ async function randomVerbByPrefix(
   ], cache);
 }
 
-// --- Tautogram: batch prefix probing (3 queries total) ---
+// --- Tautogram: batch prefix probing ---
 
 const PREFIX_SAMPLE_SIZE = 5;
 
@@ -566,13 +566,13 @@ async function randomPrefixWithAllTypes(
 
   // 1) Pick a few random nouns to get candidate two-letter prefixes
   const { count: nounTotal } = await client
-    .from("words").select("word", { count: "exact", head: true })
+    .from("generation_words").select("word", { count: "exact", head: true })
     .eq("type", "N").gte("rarity_level", minR).lte("rarity_level", maxR);
   if (!nounTotal) return null;
 
   const offset = Math.floor(Math.random() * Math.max(1, nounTotal - PREFIX_SAMPLE_SIZE));
   const { data: sampleNouns } = await client
-    .from("words").select("word")
+    .from("generation_words").select("word")
     .eq("type", "N").gte("rarity_level", minR).lte("rarity_level", maxR)
     .range(offset, offset + PREFIX_SAMPLE_SIZE - 1).limit(PREFIX_SAMPLE_SIZE);
   if (!sampleNouns || sampleNouns.length === 0) return null;
@@ -582,31 +582,34 @@ async function randomPrefixWithAllTypes(
   )];
   if (prefixes.length === 0) return null;
 
-  // 2) Single query: fetch type + prefix for all words matching any candidate prefix
+  // The generation view can return all verbs after the first PostgREST page.
+  // Keep the accumulated matches across pages in a stable row order.
   const orFilter = prefixes.map((p) => `word.like.${p}%`).join(",");
-  const { data: candidates } = await client
-    .from("words").select("word, type")
-    .gte("rarity_level", minR).lte("rarity_level", maxR)
-    .or(orFilter);
-  if (!candidates) return null;
+  const stats = new Map<string, { types: Set<string>; nouns: Set<string> }>();
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data: candidates, error } = await client
+      .from("generation_words").select("word, type")
+      .gte("rarity_level", minR).lte("rarity_level", maxR)
+      .or(orFilter).order("id").range(from, from + pageSize - 1);
+    if (error) throw error;
+    if (!candidates?.length) return null;
 
-  // 3) Count types per prefix client-side
-  const stats = new Map<string, { types: Set<string>; nounCount: number }>();
-  for (const c of candidates) {
-    if (c.word.length < 2) continue;
-    const p = c.word.substring(0, 2);
-    if (!stats.has(p)) stats.set(p, { types: new Set(), nounCount: 0 });
-    const s = stats.get(p)!;
-    s.types.add(c.type);
-    if (c.type === "N") s.nounCount++;
+    for (const { word, type } of candidates) {
+      const prefix = word.substring(0, 2);
+      if (!stats.has(prefix)) stats.set(prefix, { types: new Set(), nouns: new Set() });
+      const entry = stats.get(prefix)!;
+      entry.types.add(type);
+      if (type === "N") entry.nouns.add(word);
+    }
+
+    const valid = prefixes.filter((p) => {
+      const entry = stats.get(p);
+      return entry && entry.types.size === 3 && entry.nouns.size >= 2;
+    });
+    if (valid.length) return valid[Math.floor(Math.random() * valid.length)];
+    if (candidates.length < pageSize) return null;
   }
-
-  const valid = prefixes.filter((p) => {
-    const s = stats.get(p);
-    return s && s.types.size === 3 && s.nounCount >= 2;
-  });
-  if (valid.length === 0) return null;
-  return valid[Math.floor(Math.random() * valid.length)];
 }
 
 // --- Mirror: bulk rhyme group discovery (1-2 queries instead of up to 45) ---
@@ -624,7 +627,7 @@ async function findTwoVerbRhymeGroups(
   const pageSize = 1000;
   while (true) {
     const { data, error } = await client
-      .from("words")
+      .from("generation_words")
       .select("rhyme")
       .eq("type", "V")
       .gte("rarity_level", minR)
@@ -723,13 +726,12 @@ export function decorateSentence(sentence: string): string {
 // --- Sentence providers ---
 
 async function genComparison(minR: number, maxR: number, cache?: CountCache): Promise<string> {
-  const [n1, adj, verb] = await Promise.all([
+  const [n1, adj] = await Promise.all([
     randomNoun(minR, maxR, [], cache),
     randomAdj(minR, maxR, [], cache),
-    randomVerb(minR, maxR, [], cache),
   ]);
   const n2 = await randomNoun(minR, maxR, [n1.word], cache);
-  const raw = `${n1.articulated} / ${adjForGender(adj, n1.gender)} ${verb.word} / ${n2.articulated}.`;
+  const raw = `${n1.articulated} e mai ${adjForGender(adj, n1.gender)} decât ${n2.articulated}.`;
   return decorateSentence(raw);
 }
 
@@ -741,7 +743,7 @@ async function genDefinition(minR: number, maxR: number, cache?: CountCache): Pr
   ]);
   const noun = await randomNoun(minR, maxR, [defined.word], cache);
   const obj = await randomNoun(minR, maxR, [defined.word, noun.word], cache);
-  const raw = `${defined.word.toUpperCase()}: ${noun.articulated} ${adjForGender(adj, noun.gender)} are ${verb.word} ${obj.articulated}.`;
+  const raw = `${defined.word.toUpperCase()}: ${noun.articulated} ${adjForGender(adj, noun.gender)} care ${verb.word} ${obj.articulated}.`;
   return decorateSentence(raw);
 }
 
@@ -765,7 +767,7 @@ async function genDistih(minR: number, maxR: number, cache?: CountCache): Promis
     ]);
     usedN.push(n2.word);
     usedA.push(a2.word);
-    return `${n1.articulated} ${adjForGender(a1, n1.gender)} ${v.word}.`;
+    return `${n1.articulated} ${adjForGender(a1, n1.gender)} ${v.word} ${n2.articulated} ${adjForGender(a2, n2.gender)}.`;
   }
 
   const l1 = await buildLine();
@@ -774,22 +776,18 @@ async function genDistih(minR: number, maxR: number, cache?: CountCache): Promis
 }
 
 async function genHaiku(minR: number, maxR: number, cache?: CountCache): Promise<string> {
-  const noun =
-    (await randomNounByArticulatedSyllables(5, minR, maxR, [], cache)) ||
-    (await randomNoun(minR, maxR, [], cache));
+  const noun = await randomNounByArticulatedSyllables(5, minR, maxR, [], cache);
+  if (!noun) failConstraint("No five-syllable articulated noun");
   // Adjective form must be 4 syllables; query by feminine_syllables for feminine nouns.
-  // Falls back to masculine-syllable query if feminine_syllables is not yet backfilled.
   const adjPromise = noun.gender === "F"
     ? randomAdjByFeminineSyllables(4, minR, maxR, cache)
-        .then((a) => a ?? randomAdjBySyllables(3, minR, maxR, cache))
     : randomAdjBySyllables(4, minR, maxR, cache);
   const [adj, verb, noun2] = await Promise.all([
     adjPromise,
     randomVerbBySyllables(3, minR, maxR, cache),
-    randomNounByArticulatedSyllables(5, minR, maxR, [noun.word], cache).then(
-      (n2) => n2 || randomNoun(minR, maxR, [noun.word], cache)
-    ),
+    randomNounByArticulatedSyllables(5, minR, maxR, [noun.word], cache),
   ]);
+  if (!noun2) failConstraint("No distinct second five-syllable articulated noun");
   if (!adj) failConstraint("No adj with required syllables");
   if (!verb) failConstraint("No verb with 3 syllables");
   const raw = `${noun.articulated} / ${adjForGender(adj, noun.gender)} ${verb.word} / ${noun2.articulated}.`;
@@ -838,7 +836,11 @@ async function genTautogram(minR: number, maxR: number, cache?: CountCache): Pro
   if (!verb) failConstraint("No verb for prefix");
   const n2 = await randomNounByPrefix(prefix, minR, maxR, [n1.word], cache);
   if (!n2) failConstraint("No 2nd noun");
-  const raw = `${n1.articulated} / ${adjForGender(adj, n1.gender)} ${verb.word} / ${n2.articulated}.`;
+  const adjective = adjForGender(adj, n1.gender);
+  if (![n1.articulated, adjective, verb.word, n2.articulated].every(word => word.startsWith(prefix))) {
+    failConstraint("Inflected form changes the tautogram prefix");
+  }
+  const raw = `${n1.articulated} ${adjective} ${verb.word} ${n2.articulated}.`;
   return decorateSentence(raw);
 }
 

@@ -3,22 +3,14 @@ name: Build Backend
 on:
   push:
     branches: [master]
-    paths:
-      - 'src/**'
-      - 'api/**'
-      - 'build.gradle'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'settings.gradle'
-      - 'vercel.json'
-      - 'Dockerfile'
-      - 'gradle/**'
-      - '.github/workflows/backend.yml'
   pull_request:
     branches: [master]
     paths:
       - 'src/**'
       - 'api/**'
+      - 'scripts/loc/**'
+      - 'scripts/*-loc.*'
+      - 'shared-api/src/**'
       - 'build.gradle'
       - 'package.json'
       - 'package-lock.json'
@@ -79,6 +71,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check offline LOC resolver and PostgreSQL migration
+        run: |
+          python3 -B -m unittest discover scripts/loc
+          scripts/rehearse-loc.sh
+
       - name: Build with Gradle
         run: ./gradlew build -x test
 
@@ -107,4 +104,4 @@ jobs:
           files: build/test-results/test/*.xml
           comment_mode: off
 
-  # Render deployment happens automatically via render.yaml when pushed to master
+  # Production promotion depends on stable GitHub check names. See docs/RUNBOOK.md.
