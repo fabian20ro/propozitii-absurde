@@ -54,9 +54,10 @@ function validateShape(label, data) {
   }
 
   const keys = Object.keys(data).sort();
-  const expected = [...EXPECTED_KEYS].sort();
+  const expected = [...EXPECTED_KEYS, 'timestamp'];
+  if (label === 'fallback') expected.push('minimalist');
   const missing = expected.filter(key => !(key in data));
-  const extra = keys.filter(key => !EXPECTED_KEYS.includes(key));
+  const extra = keys.filter(key => !expected.includes(key));
 
   if (missing.length || extra.length) {
     throw new Error(
@@ -64,7 +65,7 @@ function validateShape(label, data) {
     );
   }
 
-  for (const key of EXPECTED_KEYS) {
+  for (const key of expected) {
     if (typeof data[key] !== 'string' || data[key].length === 0) {
       throw new Error(`${label} field ${key} must be a non-empty string`);
     }
