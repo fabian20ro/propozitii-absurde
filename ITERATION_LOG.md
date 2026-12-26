@@ -236,3 +236,23 @@
 **Outcome:** Active metadata and cross-project documentation now point to current identities while operational compatibility remains intact.
 **Insight:** Repository, display, local-path, deployment, and package identities require separate rename decisions.
 **Promoted to Lessons Learned:** No
+
+## 2026-12-26 — LOC prompt review before TDD
+- Clarifications only. Local words.txt ignored by Git, măr M26/N8, Kotlin neuter agreement inconsistent with haiku selection. TypeScript logic in shared-api/src/domain.ts. No implementation or tests.
+
+## 2026-12-26 — LOC 5.0 morphology on Render and Vercel
+- TDD on import, agreement, generation, coverage, isolated PostgreSQL reimport and rollback. Replaced destructive loader with offline preparation and separate empty-only seed. No production operations.
+- LOC 5.0 identical to local input. Flat flexions lack model links. Pinned SQL Lexeme + InflectedForm and required LOC membership. MF has no direct mapping. Old derivation retained solely as the report baseline.
+- Corrected neuter definition, haiku, tautogram prefix changes and PostgREST paging, and aligned common sentence templates. Kept all existing endpoint keys.
+- Green locally: 9 Python, 93 JVM, 320 Node source tests (including 3 shared), lint, build, shared check, pinned regeneration and PostgreSQL 17.9 rehearsal. 64,729/69,862 eligible entries, zero fallbacks. See docs/loc.md.
+
+## 2026-12-26 — MF audit and ownership
+- Historical dexonline docs/schema.txt identifies A as the canonical flexion model for MF. Offline experiment with 53 model numbers and three masculine slots yielded 2,409 triples present in the flat LOC 5.0 list, 2,380 matched current exact marked M/A inflections. Membership alone does not establish a lexical link. No runtime change or classifier write.
+
+## 2026-12-26 — LOC 6.0 ownership analysis
+- Compared both base ZIPs offline. 89,755 records in 6.0, four MF, ten multi-flag restrictions. Rebus simulation with M/N/F/MF/A/V/VT/PT/IL produced 80,955 grid keys, 1,517 with multiple distinct spellings. No application or data change.
+
+## 2026-12-26 — LOC 6.0 in place
+- Pocock TDD through resolver, loader, report, PostgreSQL, consumer exports and pinned snapshot download. Four exact MF triples, 37 repeated occurrences, 76,248 eligible entries, zero fallbacks.
+- PostgreSQL 17.9 isolated import, reimport and rollback passed. LOC5 rehearsal retained 77,698 original rows and inserted 9,641 IDs. Both external readers accepted test exports. No live DB operation or deployment.
+- 21 Python, 94 JVM, 320 Node tests including shared, lint/build/check and pinned regeneration passed. Added verify-loc before downtime because the upstream SQL URL rotates.

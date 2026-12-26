@@ -14,21 +14,12 @@ class HaikuProvider(
 
     override fun getSentence(): String {
         val noun = repo.getRandomNounByArticulatedSyllables(5, minRarity = minRarity, maxRarity = maxRarity)
-            ?: run {
-                log.debugf("HaikuProvider: no articulated_syllables=5 match; falling back to unarticulated noun query")
-                repo.getRandomNoun(minRarity = minRarity, maxRarity = maxRarity)
-            }
             ?: throw IllegalStateException("No suitable noun found within rarity range ${minRarity}–${maxRarity}")
 
         // Adjective form in line 2 must be 4 syllables (+ verb 3 = 7 total).
         // For feminine nouns the feminine form is used, so query by feminine_syllables.
-        // Falls back to masculine-syllable query if feminine_syllables column is not yet backfilled.
         val adj = if (noun.gender == NounGender.F) {
             repo.getRandomAdjectiveByFeminineSyllables(4, minRarity = minRarity, maxRarity = maxRarity)
-                ?: run {
-                    log.debugf("HaikuProvider: feminine_syllables column not available for %s; falling back to masculine syllable query", noun.word)
-                    repo.getRandomAdjectiveBySyllables(4, minRarity = minRarity, maxRarity = maxRarity)
-                }
         } else {
             repo.getRandomAdjectiveBySyllables(4, minRarity = minRarity, maxRarity = maxRarity)
         } ?: throw IllegalStateException("No adjective with 4 syllables found for gender ${noun.gender} (word: ${noun.word})")
@@ -41,10 +32,6 @@ class HaikuProvider(
 
         // Second noun: articulated form has 5 syllables, distinct from first
         val noun2 = repo.getRandomNounByArticulatedSyllables(5, minRarity = minRarity, maxRarity = maxRarity, exclude = setOf(noun.word))
-            ?: run {
-                log.debugf("HaikuProvider: no articulated_syllables=5 match for %s (excluded); falling back to unarticulated noun query", noun.word)
-                repo.getRandomNoun(minRarity = minRarity, maxRarity = maxRarity, exclude = setOf(noun.word))
-            }
             ?: throw IllegalStateException("No second noun found within rarity range ${minRarity}–${maxRarity}")
 
         log.debugf("HaikuProvider: generated '%s / %s %s / %s.'", noun.articulated, adjForm, verb.word, noun2.articulated)

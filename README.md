@@ -88,15 +88,18 @@ export SUPABASE_DB_PASSWORD=<your-password>
 
 In local dev/test, Quarkus Dev Services auto-provisions PostgreSQL via Docker, so these variables are usually not required.
 
-### Loading the dictionary
+### LOC morphology
+
+Render and Vercel read `generation_words` (V6 + V7, LOC 6.0). Prepare the pinned data and rehearse
+the import before switching clients. See the [coverage, sources and rollout guide](docs/loc.md).
 
 ```bash
-# Download dictionary file (once)
-./gradlew downloadDictionary
-
-# Load dictionary into a target PostgreSQL (one-time setup per DB)
-./gradlew loadDictionary
+scripts/loc/prepare.sh
+scripts/rehearse-loc.sh --full
 ```
+
+These commands generate local files and exercise disposable PostgreSQL only.
+An existing database keeps its dictionary IDs, external scores and revisions.
 
 ### Rarity Classification Scope
 

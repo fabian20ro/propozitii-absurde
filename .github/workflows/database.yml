@@ -12,9 +12,10 @@ on:
         type: choice
         options:
           - run-migrations
-          - load-dictionary
+          - verify-loc
+          - import-loc
       migration_versions:
-        description: 'Migration versions to run (comma-separated, e.g. "V4,V5"). Required for run-migrations.'
+        description: 'Migration versions to run (comma-separated, e.g. "V6,V7"). Required for run-migrations.'
         required: false
         type: string
 
@@ -27,42 +28,31 @@ jobs:
 
       - name: Run SQL migrations
         env:
+          VERSIONS: ${{ inputs.migration_versions }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_DB_USER: ${{ secrets.SUPABASE_DB_USER }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
-          VERSIONS="${{ inputs.migration_versions }}"
-          if [ -z "$VERSIONS" ]; then
-            echo "::error::migration_versions is required for run-migrations (e.g. 'V4,V5')"
+          if [[ ! "$VERSIONS" =~ ^V[0-9]+(,V[0-9]+)*$ ]]; then
+            echo "::error::Expected migration versions like V6,V7"
             exit 1
           fi
-
-          # Parse JDBC URL: jdbc:postgresql://host:port/dbname?params
-          PG_CONN="${SUPABASE_DB_URL#jdbc:postgresql://}"
-          HOST=$(echo "$PG_CONN" | cut -d: -f1)
-          PORT=$(echo "$PG_CONN" | cut -d: -f2 | cut -d/ -f1)
-          DB=$(echo "$PG_CONN" | cut -d/ -f2 | cut -d? -f1)
-
-          export PGPASSWORD="$SUPABASE_DB_PASSWORD"
-          export PGSSLMODE=require
-          PSQL_CMD="psql -h $HOST -p $PORT -U $SUPABASE_DB_USER -d $DB -v ON_ERROR_STOP=1"
-
+          export PGPASSWORD="$SUPABASE_DB_PASSWORD" PGSSLMODE=require
+          DB_URI="${SUPABASE_DB_URL#jdbc:}"
           IFS=',' read -ra VERS <<< "$VERSIONS"
           for ver in "${VERS[@]}"; do
-            ver=$(echo "$ver" | xargs)
-            FILE=$(ls src/main/resources/db/migration/${ver}__*.sql 2>/dev/null)
-            if [ -z "$FILE" ]; then
-              echo "::error::No migration file found for version $ver"
+            files=(src/main/resources/db/migration/"${ver}"__*.sql)
+            if [[ ${#files[@]} != 1 || ! -f "${files[0]}" ]]; then
+              echo "::error::Expected one migration for $ver"
               exit 1
             fi
-            echo "=== Running: $FILE ==="
-            $PSQL_CMD -f "$FILE"
-            echo "=== Done: $FILE ==="
+            echo "Running ${files[0]}"
+            psql -X -v ON_ERROR_STOP=1 -U "$SUPABASE_DB_USER" -d "${DB_URI%%\?*}" -f "${files[0]}"
           done
           echo "All requested migrations completed."
 
-  load-dictionary:
-    if: inputs.operation == 'load-dictionary'
+  import-loc:
+    if: inputs.operation == 'import-loc' || inputs.operation == 'verify-loc'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,21 +60,27 @@ jobs:
       - name: Set up JDK
         uses: graalvm/setup-graalvm@v1
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: 'graalvm-community'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Download dictionary
+      - name: Prepare pinned LOC snapshot and rehearse in isolation
+        env:
+          LOC_DEX_SNAPSHOT_URL: ${{ secrets.LOC_DEX_SNAPSHOT_URL }}
         run: |
-          chmod +x gradlew
-          ./gradlew downloadDictionary
+          scripts/loc/prepare.sh
+          scripts/rehearse-loc.sh --full
 
-      - name: Load dictionary into Supabase
+      - name: Activate LOC 6 inventory and morphology
+        if: inputs.operation == 'import-loc'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_DB_USER: ${{ secrets.SUPABASE_DB_USER }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: ./gradlew loadDictionary
+        run: |
+          export PGPASSWORD="$SUPABASE_DB_PASSWORD" PGSSLMODE=require
+          DB_URI="${SUPABASE_DB_URL#jdbc:}"
+          psql -X -v ON_ERROR_STOP=1 -U "$SUPABASE_DB_USER" -d "${DB_URI%%\?*}" -f build/import-loc.sql

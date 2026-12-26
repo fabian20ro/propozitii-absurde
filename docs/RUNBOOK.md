@@ -53,7 +53,7 @@ Render.com -> Supabase (PostgreSQL)
 - Schema migrations via Flyway files in `src/main/resources/db/migration/`.
 - In production, auto-migrate at startup is disabled (`%prod.quarkus.flyway.migrate-at-start=false`). No Flyway tracking table exists on prod.
 - Apply production schema changes via GitHub Actions: `.github/workflows/database.yml` → `run-migrations` with explicit versions (e.g. `V4,V5`).
-- After schema migrations that add computed columns (e.g. `feminine_syllables`), run the `load-dictionary` operation to backfill values.
+- For V6 and V7 follow the [LOC rollout](loc.md) before deploying either consumer. Refresh via `import-loc` and restart Render to refresh its counts.
 - Required GitHub secrets: `SUPABASE_DB_URL`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD`.
 
 ## Monitoring
