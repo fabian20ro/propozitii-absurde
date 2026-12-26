@@ -15,6 +15,12 @@ class DefinitionProviderTest {
     lateinit var repository: scrabble.phrases.repository.WordRepository
 
     @Test
+    fun acceptsNeuterSubjectWithMasculineAdjective() {
+        val sentence = DefinitionProvider(repository, 3, 3).getSentence()
+        assertTrue(sentence.contains(" miraculos care respiră "), sentence)
+    }
+
+    @Test
     fun shouldReturnCorrectDefinitionFormat() {
         val provider = DefinitionProvider(repository, 1, 5)
         val sentence = provider.getSentence()

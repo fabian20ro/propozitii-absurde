@@ -61,6 +61,8 @@ Obsolete lessons move to Archive section at bottom (with date and reason). Never
 
 ## Romanian Morphology
 
+**[2026-12-26]** Verify displayed forms — A feminine alternation can change the first two letters (orb → oarbă). Check tautogram prefixes after agreement. Haiku must select by the syllables of the displayed form. Neuter singular uses masculine agreement.
+
 <!-- Format: **[YYYY-MM-DD]** Brief title — Explanation -->
 
 **[2026-02-19]** `-or` feminine has three subgroups — Adjective `-or` feminine forms have three distinct subgroups requiring specific rules: `-tor`→`-toare` (agentive), `-ior`→`-ioară` (Latin comparatives), `-șor`→`-șoară` (diminutives); neologisms (sonor, major) correctly use default `+ă`. A blanket `-or`→`-oare` rule is too broad.
@@ -76,6 +78,8 @@ Obsolete lessons move to Archive section at bottom (with date and reason). Never
 **[2026-02-21]** Vowel alternations are lexically conditioned — Romanian vowel alternations (`e→ea`, `o→oa`) in adjective feminization are **lexically conditioned** — each word must be special-cased. Added: "drept"→"dreaptă", "întreg"→"întreagă", "deșert"→"deșeartă", "mort"→"moartă". Counter-example: "integru"→"integră" does NOT alternate.
 
 ## Data & Database
+
+**[2026-12-26]** LOC import and classifier revisions — Even a no-op update can advance classifier revisions. Adding columns changes row fingerprints. Keep morphology in private tables, refresh the consensus in the same transaction, and recheck all inventory rows and the revision sequence in isolation. Never associate duplicate IDs to model numbers by order.
 
 <!-- Format: **[YYYY-MM-DD]** Brief title — Explanation -->
 

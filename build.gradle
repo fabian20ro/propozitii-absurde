@@ -84,6 +84,15 @@ tasks.register("testVercelFallback", Exec) {
     outputs.upToDateWhen { false }
 }
 
+// H2 uses its own generation_words fixture. Exercise PostgreSQL V6 separately
+// with scripts/rehearse-loc.sh (security_invoker, materialized view and grants).
+processTestResources {
+    from('src/main/resources/db/migration') {
+        exclude 'V6__loc_forms.sql'
+        into 'db/testmigration'
+    }
+}
+
 test {
     dependsOn "testVercelFallback"
     systemProperty 'java.util.logging.manager', 'org.jboss.logmanager.LogManager'
@@ -149,8 +158,8 @@ tasks.register('downloadDictionary') {
     }
 }
 
-// Data loader task - loads dictionary into Supabase PostgreSQL
-tasks.register('loadDictionary', JavaExec) {
+// Offline only. Produces a report and a transactional psql script.
+tasks.register('prepareLoc', JavaExec) {
     dependsOn 'classes'
     mainClass = 'scrabble.phrases.tools.LoadDictionaryKt'
     classpath = sourceSets.main.runtimeClasspath

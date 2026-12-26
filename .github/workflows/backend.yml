@@ -6,6 +6,9 @@ on:
     paths:
       - 'src/**'
       - 'api/**'
+      - 'scripts/loc/**'
+      - 'scripts/*-loc.*'
+      - 'shared-api/src/**'
       - 'build.gradle'
       - 'package.json'
       - 'package-lock.json'
@@ -19,6 +22,9 @@ on:
     paths:
       - 'src/**'
       - 'api/**'
+      - 'scripts/loc/**'
+      - 'scripts/*-loc.*'
+      - 'shared-api/src/**'
       - 'build.gradle'
       - 'package.json'
       - 'package-lock.json'
@@ -78,6 +84,11 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check offline LOC resolver and PostgreSQL migration
+        run: |
+          python3 -B -m unittest discover scripts/loc
+          scripts/rehearse-loc.sh
 
       - name: Build with Gradle
         run: ./gradlew build -x test

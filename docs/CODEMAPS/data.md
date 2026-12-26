@@ -1,6 +1,6 @@
 # Data Codemap
 
-Freshness: 2026-02-15
+Freshness: 2026-12-26
 
 ## Database Schema
 
@@ -24,7 +24,7 @@ Columns:
 - `articulated` (nouns)
 - `feminine` (adjectives)
 - `articulated_syllables` (nouns)
-- `feminine_syllables` (adjectives, nullable — backfilled by `loadDictionary`)
+- `feminine_syllables` (adjectives, legacy nullable column)
 - `rarity_level` (1..5, default 4)
 
 Indexes (important for random/filter lookups):
@@ -41,17 +41,13 @@ Indexes (important for random/filter lookups):
 
 ## Data Producers
 
-### Dictionary loader
+### LOC import
 
-File: `src/main/kotlin/scrabble/phrases/tools/LoadDictionary.kt`
-
-Pipeline:
-1. Read `src/main/resources/words.txt`.
-2. Parse word + source type.
-3. Derive computed fields using domain rules (`WordUtils`, `Noun`, `Adjective`, `Verb`).
-4. Bulk insert rows into `words`.
-
-The Gradle task `downloadDictionary` validates dictionary ZIP SHA-256 before extracting.
+1. [Pinned inputs](../loc.md) feed `scripts/loc/loc.py` and `LoadDictionary.kt`.
+2. The offline report uses `WordUtils` and the frozen comparison baseline.
+3. V6 adds private paradigms and consensus by spelling and gender.
+4. Both consumers read `generation_words`, joining consensus with live rarity and IDs.
+5. Existing morphology in `words` remains unchanged and is ignored for noun and adjective generation.
 
 ### External rarity classifier
 
@@ -79,7 +75,7 @@ With exclusion sets, repository switches to `NOT IN (...) ORDER BY RANDOM()` to 
 
 ### Vercel serverless fallback (`api/all.ts`)
 
-Queries the same `words` table via Supabase PostgREST (JS client):
+Queries the same `generation_words` view via Supabase PostgREST (JS client):
 - uses `randomRow` (count + random offset) for single-word selection
 - uses `.or()` multi-prefix filter for batch tautogram prefix probing
 - uses `GROUP BY rhyme HAVING COUNT(*) >= 2` RPC-style query for mirror rhyme groups
@@ -89,7 +85,7 @@ Queries the same `words` table via Supabase PostgREST (JS client):
 
 | Provider | Required data shape |
 |---|---|
-| `HaikuProvider` | nouns with articulated syllables 5 preferred; adjectives with 4 syllables (masculine) or 4 feminine_syllables (feminine nouns); verbs with 3 syllables |
+| `HaikuProvider` | nouns with articulated syllables 5 required; adjectives with 4 syllables (masculine) or 4 feminine_syllables (feminine nouns); verbs with 3 syllables |
 | `DistihProvider` | at least 4 nouns + 4 adjectives + 2 verbs for uniqueness |
 | `ComparisonProvider` | at least 2 nouns + 1 adjective |
 | `DefinitionProvider` | at least 3 nouns + 1 adjective + 1 verb |
@@ -101,7 +97,7 @@ Queries the same `words` table via Supabase PostgREST (JS client):
 Seed file:
 - `src/test/resources/db/testmigration/V100__seed_test_data.sql`
 
-Current seed volume: 24 rows
+V100 seed volume before V101 adds strict-meter fixtures: 24 rows
 - nouns: 11
 - adjectives: 5
 - verbs: 8

@@ -12,7 +12,7 @@ on:
         type: choice
         options:
           - run-migrations
-          - load-dictionary
+          - import-loc
       migration_versions:
         description: 'Migration versions to run (comma-separated, e.g. "V4,V5"). Required for run-migrations.'
         required: false
@@ -61,8 +61,8 @@ jobs:
           done
           echo "All requested migrations completed."
 
-  load-dictionary:
-    if: inputs.operation == 'load-dictionary'
+  import-loc:
+    if: inputs.operation == 'import-loc'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,21 +70,23 @@ jobs:
       - name: Set up JDK
         uses: graalvm/setup-graalvm@v1
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: 'graalvm-community'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Download dictionary
+      - name: Prepare pinned LOC snapshot and rehearse in isolation
         run: |
-          chmod +x gradlew
-          ./gradlew downloadDictionary
+          scripts/loc/prepare.sh
+          scripts/rehearse-loc.sh --full
 
-      - name: Load dictionary into Supabase
+      - name: Import verified morphology only
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_DB_USER: ${{ secrets.SUPABASE_DB_USER }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: ./gradlew loadDictionary
+        run: |
+          export PGPASSWORD="$SUPABASE_DB_PASSWORD" PGSSLMODE=require
+          psql -X -v ON_ERROR_STOP=1 -U "$SUPABASE_DB_USER" -d "${SUPABASE_DB_URL#jdbc:}" -f build/import-loc.sql

@@ -226,3 +226,12 @@
 **Outcome:** Success — TypeScript lint/build passed; 311 direct Node tests, 619 Gradle-managed frontend/shared tests, and the full Kotlin/Quarkus suite passed.
 **Insight:** Repository branding can change independently from deployed service and public package identities; preserving those contracts avoids an unrelated infrastructure migration.
 **Promoted to Lessons Learned:** No
+
+## 2026-12-26 — LOC prompt review before TDD
+- Clarifications only. Local words.txt ignored by Git, măr M26/N8, Kotlin neuter agreement inconsistent with haiku selection. TypeScript logic in shared-api/src/domain.ts. No implementation or tests.
+
+## 2026-12-26 — LOC 5.0 morphology on Render and Vercel
+- TDD on import, agreement, generation, coverage, isolated PostgreSQL reimport and rollback. Replaced destructive loader with offline preparation and separate empty-only seed. No production operations.
+- LOC 5.0 identical to local input. Flat flexions lack model links. Pinned SQL Lexeme + InflectedForm and required LOC membership. MF has no direct mapping. Old derivation retained solely as the report baseline.
+- Corrected neuter definition, haiku, tautogram prefix changes and PostgREST paging, and aligned common sentence templates. Kept all existing endpoint keys.
+- Green locally: 9 Python, 93 JVM, 320 Node source tests (including 3 shared), lint, build, shared check, pinned regeneration and PostgreSQL 17.9 rehearsal. 64,729/69,862 eligible entries, zero fallbacks. See docs/loc.md.

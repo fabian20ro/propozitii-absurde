@@ -1,7 +1,6 @@
 package scrabble.phrases.providers
 
 import scrabble.phrases.repository.WordRepository
-import scrabble.phrases.words.NounGender
 
 class DefinitionProvider(
     private val repo: WordRepository,
@@ -12,10 +11,6 @@ class DefinitionProvider(
     override fun getSentence(): String {
         val defined = repo.getRandomNoun(minRarity = minRarity, maxRarity = maxRarity)
         val noun = repo.getRandomNoun(minRarity = minRarity, maxRarity = maxRarity, exclude = setOf(defined.word))
-
-        if (noun.gender != NounGender.M && noun.gender != NounGender.F) {
-            throw IllegalStateException("noun '${noun.word}' has invalid gender $noun.gender — database row is corrupt")
-        }
 
         try {
             val adj = repo.getRandomAdjective(minRarity = minRarity, maxRarity = maxRarity)

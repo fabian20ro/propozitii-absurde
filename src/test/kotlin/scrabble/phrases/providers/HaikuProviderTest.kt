@@ -3,6 +3,9 @@ package scrabble.phrases.providers
 import io.quarkus.test.junit.QuarkusTest
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.Assertions.assertEquals
+import scrabble.phrases.words.WordUtils
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertNotNull
 
@@ -11,6 +14,15 @@ class HaikuProviderTest {
 
     @Inject
     lateinit var repository: scrabble.phrases.repository.WordRepository
+
+    @Test
+    fun neuterSingularUsesFourSyllableMasculineFromLocView() {
+        val sentence = HaikuProvider(repository, 3, 3).getSentence()
+        assertTrue(sentence in setOf(
+            "calculatorul / miraculos respiră / televizorul.",
+            "televizorul / miraculos respiră / calculatorul."
+        ), sentence)
+    }
 
     @Test
     fun shouldReturnCorrectHaikuFormat() {
@@ -35,16 +47,17 @@ class HaikuProviderTest {
     }
 
     @Test
-    fun shouldHaveSyllableCountsWithinExpectedRange() {
-        val provider = HaikuProvider(repository, 1, 5)
-        val sentence = provider.getSentence()
+    fun shouldRejectUnavailableFormsRatherThanBreakMeter() {
+        // Only one five-syllable noun and no four-syllable feminine form.
+        assertThrows<IllegalStateException> { HaikuProvider(repository, 4, 4).getSentence() }
+    }
 
-        val lines = sentence.split(" / ").map { it.dropLast(1) } // remove trailing dot
-
-        lines.forEachIndexed { index, line ->
-            val words = line.split("\\s+".toRegex()).filter { it.isNotBlank() }
-            val totalSyllables = words.sumOf { scrabble.phrases.words.WordUtils.computeSyllableNumber(it.lowercase()) }
-            assertTrue(totalSyllables in 4..7, "Haiku part #$index has ${totalSyllables} syllables; expected 4–7. Line: '$line'")
+    @Test
+    fun shouldCountTheDisplayedForms() {
+        val sentence = HaikuProvider(repository, 1, 5).getSentence()
+        val totals = sentence.removeSuffix(".").split(" / ").map { line ->
+            line.split(" ").sumOf(WordUtils::computeSyllableNumber)
         }
+        assertEquals(listOf(5, 7, 5), totals, sentence)
     }
 }
