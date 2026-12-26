@@ -84,6 +84,15 @@ tasks.register("testVercelFallback", Exec) {
     outputs.upToDateWhen { false }
 }
 
+// H2 uses its own generation_words fixture. Exercise PostgreSQL V6–V8 separately
+// with scripts/rehearse-loc.sh (security_invoker, materialized view and grants).
+processTestResources {
+    from('src/main/resources/db/migration') {
+        exclude 'V6__loc_forms.sql', 'V7__activate_loc6.sql', 'V8__generation_by_id.sql'
+        into 'db/testmigration'
+    }
+}
+
 test {
     dependsOn "testVercelFallback"
     systemProperty 'java.util.logging.manager', 'org.jboss.logmanager.LogManager'
@@ -111,46 +120,15 @@ jacocoTestReport {
     }
 }
 
-// Dictionary download task - only needed for the data loader tool, not for runtime
-tasks.register('downloadDictionary') {
-    def wordsFile = file('src/main/resources/words.txt')
-    outputs.file(wordsFile)
+// Keep legacy developer copies out of the service and out of the LOC 6 import.
+processResources { exclude 'words.txt' }
 
-    doLast {
-        if (!wordsFile.exists()) {
-            def zipFile = file("${layout.buildDirectory.get()}/scrabble.zip")
-            ant.mkdir(dir: layout.buildDirectory.get())
-            ant.get(src: 'https://dexonline.ro/static/download/scrabble/loc-baza-5.0.zip', dest: zipFile)
-
-            // Verify SHA-256 checksum of the downloaded file
-            def digest = java.security.MessageDigest.getInstance('SHA-256')
-            zipFile.withInputStream { is ->
-                byte[] buf = new byte[8192]
-                int len
-                while ((len = is.read(buf)) != -1) {
-                    digest.update(buf, 0, len)
-                }
-            }
-            def actualHash = digest.digest().collect { String.format('%02x', it) }.join()
-            // To update: delete src/main/resources/words.txt, run build, and use the actual hash from the error message
-            def expectedHash = '2bbf9529ed7e1cf1b489e94d16aa82436e568e59066e6c53f669eeb855e3a136'
-            if (actualHash != expectedHash) {
-                ant.delete(file: zipFile)
-                throw new GradleException(
-                    "Dictionary checksum mismatch!\nExpected: ${expectedHash}\nActual:   ${actualHash}\n" +
-                    "If the dictionary was intentionally updated, update the expected hash in build.gradle."
-                )
-            }
-
-            ant.unzip(src: zipFile, dest: 'src/main/resources/')
-            ant.delete(file: zipFile)
-            ant.move(file: 'src/main/resources/loc-baza-5.0.txt', tofile: wordsFile)
-        }
-    }
+tasks.register('downloadDictionary', Exec) {
+    commandLine 'bash', 'scripts/loc/download.sh'
 }
 
-// Data loader task - loads dictionary into Supabase PostgreSQL
-tasks.register('loadDictionary', JavaExec) {
+// Offline only. Produces a report and a transactional psql script.
+tasks.register('prepareLoc', JavaExec) {
     dependsOn 'classes'
     mainClass = 'scrabble.phrases.tools.LoadDictionaryKt'
     classpath = sourceSets.main.runtimeClasspath

@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   build:
+    name: Package GitHub Pages
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

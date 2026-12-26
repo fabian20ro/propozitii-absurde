@@ -1,6 +1,6 @@
 package scrabble.phrases.repository
 
-import io.agroal.api.AgroalDataSource
+import javax.sql.DataSource
 import io.quarkus.runtime.Startup
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
@@ -13,7 +13,7 @@ import java.util.concurrent.ThreadLocalRandom
 
 @Startup
 @ApplicationScoped
-class WordRepository(private val dataSource: AgroalDataSource) {
+class WordRepository(private val dataSource: DataSource) {
     private val log: Logger = Logger.getLogger(WordRepository::class.java)
 
     private var countsByTypeMaxRarity: Map<Pair<String, Int>, Int> = emptyMap()
@@ -29,7 +29,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
     fun initCounts() {
         dataSource.connection.use { conn ->
             // Count per (type, maxRarity) cumulatively from exact rarity buckets.
-            conn.prepareStatement("SELECT type, rarity_level, COUNT(*) AS cnt FROM words GROUP BY type, rarity_level").use { stmt ->
+            conn.prepareStatement("SELECT type, rarity_level, COUNT(*) AS cnt FROM generation_words GROUP BY type, rarity_level").use { stmt ->
                 stmt.executeQuery().use { rs ->
                     val buckets = mutableMapOf<String, MutableMap<Int, Int>>()
                     while (rs.next()) {
@@ -46,35 +46,26 @@ class WordRepository(private val dataSource: AgroalDataSource) {
                             running += buckets[type]?.get(rarity) ?: 0
                             map[type to rarity] = running
                         }
+                        check(running > 0) { "No eligible $type rows in generation_words. Check the LOC import." }
                     }
                     countsByTypeMaxRarity = map
                 }
             }
 
             countsByTypeSyllablesMaxRarity = loadCumulativeDimensionCounts(
-                conn, "SELECT type, syllables, rarity_level, COUNT(*) AS cnt FROM words GROUP BY type, syllables, rarity_level", "syllables"
+                conn, "SELECT type, syllables, rarity_level, COUNT(*) AS cnt FROM generation_words GROUP BY type, syllables, rarity_level", "syllables"
             )
             countsByTypeArticulatedSyllablesMaxRarity = loadCumulativeDimensionCounts(
-                conn, "SELECT type, articulated_syllables, rarity_level, COUNT(*) AS cnt FROM words WHERE articulated_syllables IS NOT NULL GROUP BY type, articulated_syllables, rarity_level", "articulated_syllables"
+                conn, "SELECT type, articulated_syllables, rarity_level, COUNT(*) AS cnt FROM generation_words WHERE articulated_syllables IS NOT NULL GROUP BY type, articulated_syllables, rarity_level", "articulated_syllables"
             )
             countsByTypeFeminineSyllablesMaxRarity = loadCumulativeDimensionCounts(
-                conn, "SELECT type, feminine_syllables, rarity_level, COUNT(*) AS cnt FROM words WHERE feminine_syllables IS NOT NULL GROUP BY type, feminine_syllables, rarity_level", "feminine_syllables"
+                conn, "SELECT type, feminine_syllables, rarity_level, COUNT(*) AS cnt FROM generation_words WHERE feminine_syllables IS NOT NULL GROUP BY type, feminine_syllables, rarity_level", "feminine_syllables"
             )
 
             nounRhymeGroupsMin2ByMaxRarity = (1..MAX_RARITY).associateWith { rarity -> loadRhymeGroups("N", 2, rarity) }
             nounRhymeGroupsMin3ByMaxRarity = (1..MAX_RARITY).associateWith { rarity -> loadRhymeGroups("N", 3, rarity) }
             verbRhymeGroupsMin2ByMaxRarity = (1..MAX_RARITY).associateWith { rarity -> loadRhymeGroups("V", 2, rarity) }
             validPrefixesByMaxRarity = (1..MAX_RARITY).associateWith { rarity -> loadValidPrefixes(rarity) }
-
-            // Fail fast: if the database is empty, surface this at startup instead of silent nulls.
-            val totalWords = conn.prepareStatement("SELECT COUNT(*) AS c FROM words").use { stmt ->
-                stmt.executeQuery().use { rs ->
-                    if (rs.next()) rs.getInt("c") else 0
-                }
-            }
-            check(totalWords > 0) {
-                "Word database is empty — no words found for any type/rarity combination. Cannot generate sentences."
-            }
         }
     }
 
@@ -107,7 +98,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
     private fun loadRhymeGroups(type: String, minCount: Int, maxRarity: Int): List<String> {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT rhyme FROM words WHERE type=? AND rarity_level<=? GROUP BY rhyme HAVING COUNT(*) >= ?"
+                "SELECT rhyme FROM generation_words WHERE type=? AND rarity_level<=? GROUP BY rhyme HAVING COUNT(*) >= ?"
             ).use { stmt ->
                 stmt.setString(1, type)
                 stmt.setInt(2, maxRarity)
@@ -126,10 +117,10 @@ class WordRepository(private val dataSource: AgroalDataSource) {
             conn.prepareStatement(
                 """
                 SELECT LEFT(word, 2) AS prefix
-                FROM words
+                FROM generation_words
                 WHERE LENGTH(word) >= 2 AND rarity_level <= ?
                 GROUP BY LEFT(word, 2)
-                HAVING COUNT(DISTINCT type) = 3
+                HAVING COUNT(DISTINCT type) = 3 AND COUNT(DISTINCT CASE WHEN type='N' THEN word END) >= 2
                 """.trimIndent()
             ).use { stmt ->
                 stmt.setInt(1, maxRarity)
@@ -181,7 +172,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
             debugSelection("order_by_random_not_in", "N", min, max, "exclude=${exclude.size}")
             val notIn = notInClause(exclude.size)
             return queryNoun(
-                "SELECT word, gender, syllables, rhyme, articulated FROM words WHERE type='N' AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                "SELECT word, gender, syllables, rhyme, articulated FROM generation_words WHERE type='N' AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
                 min, max, *exclude.toTypedArray()
             ) ?: throw IllegalStateException("No nouns found in database for rarity ${rarityDesc(min, max)}")
         }
@@ -189,7 +180,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         debugSelection("count_offset", "N", min, max, "count=$count exclude=0")
         if (count == 0) throw IllegalStateException("No nouns found in database for rarity ${rarityDesc(min, max)}")
         return queryNoun(
-            "SELECT word, gender, syllables, rhyme, articulated FROM words WHERE type='N' AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            "SELECT word, gender, syllables, rhyme, articulated FROM generation_words WHERE type='N' AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
             min,
             max,
             randomOffset(count)
@@ -202,12 +193,12 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         if (exclude.isNotEmpty()) {
             val notIn = notInClause(exclude.size)
             return queryNoun(
-                "SELECT word, gender, syllables, rhyme, articulated FROM words WHERE type='N' AND rhyme=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                "SELECT word, gender, syllables, rhyme, articulated FROM generation_words WHERE type='N' AND rhyme=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
                 rhyme, min, max, *exclude.toTypedArray()
             )
         }
         return queryNoun(
-            "SELECT word, gender, syllables, rhyme, articulated FROM words WHERE type='N' AND rhyme=? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
+            "SELECT word, gender, syllables, rhyme, articulated FROM generation_words WHERE type='N' AND rhyme=? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
             rhyme,
             min,
             max
@@ -225,7 +216,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         if (exclude.isNotEmpty()) {
             val notIn = notInClause(exclude.size)
             return queryNoun(
-                "SELECT word, gender, syllables, rhyme, articulated FROM words WHERE type='N' AND articulated_syllables=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                "SELECT word, gender, syllables, rhyme, articulated FROM generation_words WHERE type='N' AND articulated_syllables=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
                 articulatedSyllables, min, max, *exclude.toTypedArray()
             )
         }
@@ -234,7 +225,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         if (count == 0) return null
         debugSelection("count_offset_dim", "N", min, max, "dim=articulated_syllables value=$articulatedSyllables count=$count")
         val result = queryNoun(
-            "SELECT word, gender, syllables, rhyme, articulated FROM words WHERE type='N' AND articulated_syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            "SELECT word, gender, syllables, rhyme, articulated FROM generation_words WHERE type='N' AND articulated_syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
             articulatedSyllables,
             min,
             max,
@@ -251,14 +242,14 @@ class WordRepository(private val dataSource: AgroalDataSource) {
             debugSelection("order_by_random_not_in", "A", min, max, "exclude=${exclude.size}")
             val notIn = notInClause(exclude.size)
             return queryAdjective(
-                "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM words WHERE type='A' AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM generation_words WHERE type='A' AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
                 min, max, *exclude.toTypedArray()
             ) ?: throw IllegalStateException("No adjectives found in database for rarity ${rarityDesc(min, max)}")
         }
         val count = rangeCount(countsByTypeMaxRarity, "A", min, max)
         if (count == 0) throw IllegalStateException("No adjectives found in database for rarity ${rarityDesc(min, max)}")
         return queryAdjective(
-            "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM words WHERE type='A' AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM generation_words WHERE type='A' AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
             min,
             max,
             randomOffset(count)
@@ -272,7 +263,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         if (count == 0) return null
         debugSelection("count_offset_dim", "A", min, max, "dim=syllables value=$syllables count=$count")
         return queryAdjective(
-            "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM words WHERE type='A' AND syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM generation_words WHERE type='A' AND syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
             syllables,
             min,
             max,
@@ -287,7 +278,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         if (count == 0) return null
         debugSelection("count_offset_dim", "A", min, max, "dim=feminine_syllables value=$feminineSyllables count=$count")
         return queryAdjective(
-            "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM words WHERE type='A' AND feminine_syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM generation_words WHERE type='A' AND feminine_syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
             feminineSyllables,
             min,
             max,
@@ -301,7 +292,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         if (exclude.isNotEmpty()) {
             val notIn = notInClause(exclude.size)
             return queryVerb(
-                "SELECT word, syllables, rhyme FROM words WHERE type='V' AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
                 min, max, *exclude.toTypedArray()
             ) ?: throw IllegalStateException("No verbs found in database for rarity ${rarityDesc(min, max)}")
         }
@@ -309,7 +300,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         debugSelection("count_offset", "V", min, max, "count=$count exclude=0")
         if (count == 0) throw IllegalStateException("No verbs found in database for rarity ${rarityDesc(min, max)}")
         return queryVerb(
-            "SELECT word, syllables, rhyme FROM words WHERE type='V' AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
             min,
             max,
             randomOffset(count)
@@ -322,12 +313,12 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         if (exclude.isNotEmpty()) {
             val notIn = notInClause(exclude.size)
             return queryVerb(
-                "SELECT word, syllables, rhyme FROM words WHERE type='V' AND rhyme=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND rhyme=? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
                 rhyme, min, max, *exclude.toTypedArray()
             )
         }
         return queryVerb(
-            "SELECT word, syllables, rhyme FROM words WHERE type='V' AND rhyme=? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
+            "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND rhyme=? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
             rhyme,
             min,
             max
@@ -341,7 +332,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         if (count == 0) return null
         debugSelection("count_offset_dim", "V", min, max, "dim=syllables value=$syllables count=$count")
         return queryVerb(
-            "SELECT word, syllables, rhyme FROM words WHERE type='V' AND syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
+            "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND syllables=? AND rarity_level BETWEEN ? AND ? LIMIT 1 OFFSET ?",
             syllables,
             min,
             max,
@@ -386,13 +377,13 @@ class WordRepository(private val dataSource: AgroalDataSource) {
             debugSelection("like_prefix_not_in", "N", min, max, "prefix=$prefix exclude=${exclude.size}")
             val notIn = notInClause(exclude.size)
             return queryNoun(
-                "SELECT word, gender, syllables, rhyme, articulated FROM words WHERE type='N' AND word LIKE ? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
+                "SELECT word, gender, syllables, rhyme, articulated FROM generation_words WHERE type='N' AND word LIKE ? AND rarity_level BETWEEN ? AND ? AND word NOT IN ($notIn) ORDER BY RANDOM() LIMIT 1",
                 "$prefix%", min, max, *exclude.toTypedArray()
             )
         }
         debugSelection("like_prefix", "N", min, max, "prefix=$prefix")
         return queryNoun(
-            "SELECT word, gender, syllables, rhyme, articulated FROM words WHERE type='N' AND word LIKE ? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
+            "SELECT word, gender, syllables, rhyme, articulated FROM generation_words WHERE type='N' AND word LIKE ? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
             "$prefix%",
             min,
             max
@@ -404,7 +395,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         val max = clampRarity(maxRarity)
         debugSelection("like_prefix", "A", min, max, "prefix=$prefix")
         return queryAdjective(
-            "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM words WHERE type='A' AND word LIKE ? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
+            "SELECT word, syllables, rhyme, feminine, feminine_syllables FROM generation_words WHERE type='A' AND word LIKE ? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
             "$prefix%",
             min,
             max
@@ -415,7 +406,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         val min = clampRarity(minRarity)
         val max = clampRarity(maxRarity)
         return queryVerb(
-            "SELECT word, syllables, rhyme FROM words WHERE type='V' AND word LIKE ? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
+            "SELECT word, syllables, rhyme FROM generation_words WHERE type='V' AND word LIKE ? AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
             "$prefix%",
             min,
             max
@@ -425,7 +416,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
     private fun findTwoRhymeGroupsFromDb(type: String, minCount: Int, minRarity: Int, maxRarity: Int): Pair<String, String>? {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT rhyme FROM words WHERE type=? AND rarity_level BETWEEN ? AND ? GROUP BY rhyme HAVING COUNT(*)>=? ORDER BY RANDOM() LIMIT 2"
+                "SELECT rhyme FROM generation_words WHERE type=? AND rarity_level BETWEEN ? AND ? GROUP BY rhyme HAVING COUNT(*)>=? ORDER BY RANDOM() LIMIT 2"
             ).use { stmt ->
                 stmt.setString(1, type)
                 stmt.setInt(2, minRarity)
@@ -445,7 +436,7 @@ class WordRepository(private val dataSource: AgroalDataSource) {
             // Step 1: pick a few random nouns to get candidate two-letter prefixes
             val prefixes = mutableListOf<String>()
             conn.prepareStatement(
-                "SELECT word FROM words WHERE type='N' AND LENGTH(word) >= 2 AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 5"
+                "SELECT word FROM generation_words WHERE type='N' AND LENGTH(word) >= 2 AND rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 5"
             ).use { stmt ->
                 stmt.setInt(1, minRarity)
                 stmt.setInt(2, maxRarity)
@@ -464,10 +455,10 @@ class WordRepository(private val dataSource: AgroalDataSource) {
             conn.prepareStatement(
                 """
                 SELECT LEFT(word, 2) AS prefix
-                FROM words
+                FROM generation_words
                 WHERE LEFT(word, 2) IN ($placeholders) AND rarity_level BETWEEN ? AND ?
                 GROUP BY LEFT(word, 2)
-                HAVING COUNT(DISTINCT type) = 3
+                HAVING COUNT(DISTINCT type) = 3 AND COUNT(DISTINCT CASE WHEN type='N' THEN word END) >= 2
                 ORDER BY RANDOM() LIMIT 1
                 """.trimIndent()
             ).use { stmt ->
@@ -502,21 +493,16 @@ class WordRepository(private val dataSource: AgroalDataSource) {
         gender = NounGender.valueOf(rs.getString("gender")),
         syllables = rs.getInt("syllables"),
         rhyme = rs.getString("rhyme"),
-        articulated = rs.getString("articulated") ?: ""
+        articulated = rs.getString("articulated")
     )
 
-    private fun mapAdjective(rs: java.sql.ResultSet): Adjective {
-        val feminine = rs.getString("feminine") ?: ""
-        val femSyl = rs.getObject("feminine_syllables")
-        return Adjective(
-            word = rs.getString("word"),
-            syllables = rs.getInt("syllables"),
-            rhyme = rs.getString("rhyme"),
-            feminine = feminine,
-            feminineSyllables = (femSyl as? Number)?.toInt()
-                ?: scrabble.phrases.words.WordUtils.computeSyllableNumber(feminine)
-        )
-    }
+    private fun mapAdjective(rs: java.sql.ResultSet): Adjective = Adjective(
+        word = rs.getString("word"),
+        syllables = rs.getInt("syllables"),
+        rhyme = rs.getString("rhyme"),
+        feminine = rs.getString("feminine"),
+        feminineSyllables = rs.getInt("feminine_syllables")
+    )
 
     private fun mapVerb(rs: java.sql.ResultSet): Verb = Verb(
         word = rs.getString("word"),

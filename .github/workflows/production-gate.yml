@@ -1,0 +1,29 @@
+name: Production gate
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+  checks: read
+  statuses: read
+  actions: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    name: ${{ github.event_name == 'push' && 'production-gate' || 'Test production gate' }}
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s scripts/ci -v
+      - name: Wait for checks on the master commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/ci/production_gate.py

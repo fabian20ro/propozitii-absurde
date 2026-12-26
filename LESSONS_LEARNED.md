@@ -61,6 +61,12 @@ Obsolete lessons move to Archive section at bottom (with date and reason). Never
 
 ## Romanian Morphology
 
+**[2026-12-26]** LOC 6.0 combines restriction flags (ASv, ASN, SN, SV). A single-letter restriction parser rejects ten entries. A normalized crossword key can represent different lemmas, so retain lexical IDs until clue selection.
+
+**[2026-12-26]** MF is a noun class using A paradigms in the historical [dexonline schema](https://github.com/mgax/DEXonline/blob/master/docs/schema.txt#L986-L992). Keep source POS and model separate. Modern M numbers can differ, and flat list membership alone does not prove a lexeme association.
+
+**[2026-12-26]** Verify displayed forms — A feminine alternation can change the first two letters (orb → oarbă). Check tautogram prefixes after agreement. Haiku must select by the syllables of the displayed form. Neuter singular uses masculine agreement.
+
 <!-- Format: **[YYYY-MM-DD]** Brief title — Explanation -->
 
 **[2026-02-19]** `-or` feminine has three subgroups — Adjective `-or` feminine forms have three distinct subgroups requiring specific rules: `-tor`→`-toare` (agentive), `-ior`→`-ioară` (Latin comparatives), `-șor`→`-șoară` (diminutives); neologisms (sonor, major) correctly use default `+ă`. A blanket `-or`→`-oare` rule is too broad.
@@ -76,6 +82,8 @@ Obsolete lessons move to Archive section at bottom (with date and reason). Never
 **[2026-02-21]** Vowel alternations are lexically conditioned — Romanian vowel alternations (`e→ea`, `o→oa`) in adjective feminization are **lexically conditioned** — each word must be special-cased. Added: "drept"→"dreaptă", "întreg"→"întreagă", "deșert"→"deșeartă", "mort"→"moartă". Counter-example: "integru"→"integră" does NOT alternate.
 
 ## Data & Database
+
+**[2026-12-26]** LOC import and classifier revisions — Even a no-op update can advance classifier revisions. Adding columns changes row fingerprints. Keep morphology in private tables, refresh the consensus in the same transaction, and recheck all inventory rows and the revision sequence in isolation. Never associate duplicate IDs to model numbers by order.
 
 <!-- Format: **[YYYY-MM-DD]** Brief title — Explanation -->
 
@@ -128,6 +136,10 @@ Obsolete lessons move to Archive section at bottom (with date and reason). Never
 
 **[2026-07-29]** Shared API modules pin a public release and schema digest — Public module code must not depend on private control-plane access. Keep production adoption separate: a public merge changes source only; deployment requires a reviewed private source-lock promotion.
 ---
+
+**[2026-12-26]** LOC 6 inserts preserve individual rows but change classifier inventory fingerprints. Renew campaign checks after import. Use loc_words for active exports and generation_words for sentences. Verify pinned dump availability before V7.
+
+**[2026-12-26]** Verify the GitHub repository ID and the commit behind each live domain after a rename. The old name can resolve to an archive. Compare actual generation query plans after LOC imports. Preparing forms per ID avoids repeated morphology joins while retaining live scores and RLS.
 
 ## Archive
 
