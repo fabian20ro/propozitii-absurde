@@ -163,17 +163,58 @@ Local preparation accepts the same environment variable. Hash checks always appl
 Use a privileged read connection after activation. Keep exports private.
 
 ```sh
-mkdir -p build/loc6-export
-psql -X -q -v ON_ERROR_STOP=1 -f scripts/loc/export.sql > build/loc6-export/source.csv &&
-  python3 -B scripts/loc/export_consumers.py build/loc6-export/source.csv
+mkdir -p build/loc6-export/current
+psql -X -q -v ON_ERROR_STOP=1 -f scripts/loc/export.sql > build/loc6-export/current/source.csv &&
+  python3 -B scripts/loc/export_consumers.py build/loc6-export/current/source.csv
 ```
 
 - word-rarity-classifier can use classify.csv as the step 2 base CSV.
   This batch includes every active ID added by LOC6, even after scoring.
   Check history before scoring. Regenerate database fingerprints and approvals
   after insertion. Keep full-table checks and promotion safeguards intact.
-- Regenerate exports after scoring. Pass `--words build/loc6-export/words.json`
+- Regenerate exports after scoring. Pass `--words build/loc6-export/current/words.json`
   to generator-rebus using an absolute path from another checkout. Its legacy
   downloader reads all words, including retired IDs. Grid keys with competing
   spelling, class, gender or rarity are set aside in conflicts.json. The
   LOC5 rehearsal produced 75,258 usable keys and 5,735 conflicts.
+
+### LOC 6.0 handoff (2026-12-26)
+
+Use a separate parent directory per snapshot. Write one variant at a time
+and keep its source fixed during export. Each run replaces the three entries
+for that variant in the parent's SHA256SUMS, preserving sibling variants.
+Verify from the parent with `(cd build/loc6-export && shasum -a 256 -c SHA256SUMS)`.
+Each line contains the hex digest, two spaces and a relative path such as
+`current/source.csv`. Transfer the parent including the manifest. The covered
+files are source.csv, words.json and conflicts.json. The separate classify.csv
+retains its original three columns and falls outside this checksum contract.
+
+The [#76 reader](https://github.com/fabian20ro/generator-rebus/blob/d06b7993b6cf1390b2c7fe299a68d7ddf166b5ef/packages/rebus-generator/src/rebus_generator/platform/io/loc6.py)
+joins equivalent IDs only when exact spelling, POS, gender and level agree.
+The grid key loses diacritics. Neither key nor spelling identifies a sense.
+Read added membership from source.csv per ID, including old and new level 4
+rows. In the classifier rehearsal conflicts.json had placeholder flags.
+Only export.sql reading loc_words establishes active membership. A CSV alone
+cannot identify a retired row. Historical words includes inactive IDs and
+generation_words omits some active ones. The six fields omit revisions,
+epoch and time. Preserve snapshot provenance separately. Checksums detect
+byte changes but cannot certify freshness or authorize classifier writes.
+
+Run synthetic tests with `python3 -B -m unittest discover scripts/loc`.
+For the opt-in integration test, point PYTHONPATH at the pinned reader and
+its normalization module. From this repository root, with GitHub CLI access,
+
+```sh
+set -e
+rev=d06b7993b6cf1390b2c7fe299a68d7ddf166b5ef
+pkg=packages/rebus-generator/src/rebus_generator
+dest=build/loc-contract/rebus_generator
+mkdir -p "$dest/domain" "$dest/platform/io"
+for f in domain/diacritics.py platform/io/loc6.py; do
+  gh api -H 'Accept: application/vnd.github.raw+json' \
+    "repos/fabian20ro/generator-rebus/contents/$pkg/$f?ref=$rev" > "$dest/$f"
+done
+PYTHONPATH=build/loc-contract REBUS_CONTRACT=1 python3 -B -m unittest discover scripts/loc
+```
+
+See the [offline sentence trial](loc6-benchmark.md) for private inputs and results.
