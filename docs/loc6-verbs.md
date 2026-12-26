@@ -83,3 +83,37 @@ application IDs or scores. Of the 7,628 spellings, 7,103 have both forms,
 The categories are disjoint. The command produces evidence for later
 analysis. It does not update the import, choose a tense for a template,
 change rarity, compute syllables or change production behavior.
+
+## Offline metadata for displayed verbs
+
+After the replay above, run with JDK 25 and cached Gradle dependencies
+
+```sh
+./gradlew --offline prepareVerbMetadata
+shasum -a 256 build/loc-verb-metadata.jsonl
+```
+
+Expected SHA-256 `fdd251592237d5b7d2d7c5e287e33767129be72c22cb749721dd6355d6ddccc5`.
+The task checks the details digest above before parsing. It replaces the
+private report atomically after processing all rows, preserving source order.
+Join to the evidence by exact `word` including diacritics. Each of `present`
+and `imperfect` is null when unavailable, otherwise it contains
+
+- `form` — the unanimous spelling for that tense
+- `syllables` — the existing Kotlin Verb estimate
+- `rhyme` — the final three characters or the entire shorter form
+- `prefix` — the first two characters
+
+For example, cădea gives prefix ca for cade and că for cădea.
+Abandona has four estimated syllables and abandonează has five.
+These are generator constraints. Syllable counts and rhyme keys still need
+linguistic evaluation. The task adds no morphology rules or runtime changes.
+
+Across 7,628 spellings, compared with lemma metadata from the pinned
+`build/import-loc.sql` (V rows grouped by exact spelling, no SQL execution),
+the counts below exclude null slots and can overlap across columns.
+
+| Tense | Available | Changed syllables | Changed rhyme | Changed prefix |
+|---|---:|---:|---:|---:|
+| Present | 7,107 | 5,744 | 6,806 | 58 |
+| Imperfect | 7,425 | 842 | 3,185 | 7 |

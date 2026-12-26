@@ -134,3 +134,9 @@ tasks.register('prepareLoc', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     systemProperty 'file.encoding', 'UTF-8'
 }
+
+tasks.register('prepareVerbMetadata', JavaExec) {
+    dependsOn 'classes'
+    mainClass = 'scrabble.phrases.tools.VerbMetadataKt'
+    classpath = sourceSets.main.runtimeClasspath
+}
