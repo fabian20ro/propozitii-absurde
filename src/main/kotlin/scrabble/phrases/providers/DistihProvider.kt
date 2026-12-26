@@ -1,5 +1,6 @@
 package scrabble.phrases.providers
 
+import scrabble.phrases.repository.VerbTense
 import scrabble.phrases.repository.WordRepository
 
 class DistihProvider(
@@ -44,7 +45,7 @@ class DistihProvider(
             }
 
             fun nextVerb() = run {
-                val v = repo.getRandomVerb(minRarity = minRarity, maxRarity = maxRarity, exclude = usedVerbs)
+                val v = repo.getRandomVerb(VerbTense.IMPERFECT, minRarity = minRarity, maxRarity = maxRarity, exclude = usedVerbs)
                     ?: throw IllegalStateException(
                         "No valid verb found for rarity range $minRarity..$maxRarity (excluded: ${usedVerbs.size})"
                     )

@@ -88,18 +88,18 @@ class PhraseResource {
     fun getMirror(@QueryParam("rarity") rarity: Int?, @QueryParam("minRarity") minRarity: Int?): SentenceResponse =
         generate(rarity, minRarity, ::decorateVerse) { min, max -> MirrorProvider(wordRepository, minRarity = min, maxRarity = max) }
 
-    private fun safeGenerate(generator: () -> String): String =
-        try {
-            generator()
-        } catch (e1: Exception) {
-            logger.warnf("Provider failed to generate sentence (attempt 1): %s", e1.message ?: "unknown")
+    private fun safeGenerate(generator: () -> String): String {
+        repeat(2) { attempt ->
             try {
-                generator()
-            } catch (e2: Exception) {
-                logger.warnf("Provider failed to generate sentence (attempt 2): %s", e2.message ?: "unknown")
-                UNSATISFIABLE_PLACEHOLDER
+                // A decorator can turn an unsatisfied constraint into an empty string.
+                val sentence = generator()
+                if (sentence.isNotBlank()) return sentence
+            } catch (e: Exception) {
+                logger.warnf("Provider failed to generate sentence (attempt %d): %s", attempt + 1, e.message ?: "unknown")
             }
         }
+        return UNSATISFIABLE_PLACEHOLDER
+    }
 
     private fun normalizeRarity(rarity: Int?, default: Int = DEFAULT_RARITY): Int =
         (rarity ?: default).coerceIn(1, 5)

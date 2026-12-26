@@ -152,4 +152,14 @@ class PhraseResourceTest {
             .statusCode(200)
             .body("sentence", equalTo(PhraseResource.UNSATISFIABLE_PLACEHOLDER))
     }
+
+    @Test
+    fun linksDisplayedPresentInAllResponse() {
+        given().queryParam("minRarity", 3).queryParam("rarity", 3)
+            .`when`().get("/api/all")
+            .then().statusCode(200)
+            .body("tautogram", equalTo(PhraseResource.UNSATISFIABLE_PLACEHOLDER))
+            .body("haiku", containsString("https://dexonline.ro/definitie/cite%C8%99te"))
+            .body("haiku", containsString(">citește</a><br/>"))
+    }
 }

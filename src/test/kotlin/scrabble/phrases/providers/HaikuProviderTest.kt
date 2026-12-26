@@ -19,8 +19,8 @@ class HaikuProviderTest {
     fun neuterSingularUsesFourSyllableMasculineFromLocView() {
         val sentence = HaikuProvider(repository, 3, 3).getSentence()
         assertTrue(sentence in setOf(
-            "calculatorul / miraculos respiră / televizorul.",
-            "televizorul / miraculos respiră / calculatorul."
+            "calculatorul / miraculos citește / televizorul.",
+            "televizorul / miraculos citește / calculatorul."
         ), sentence)
     }
 

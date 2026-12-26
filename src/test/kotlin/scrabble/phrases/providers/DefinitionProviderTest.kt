@@ -17,7 +17,7 @@ class DefinitionProviderTest {
     @Test
     fun acceptsNeuterSubjectWithMasculineAdjective() {
         val sentence = DefinitionProvider(repository, 3, 3).getSentence()
-        assertTrue(sentence.contains(" miraculos care respiră "), sentence)
+        assertTrue(sentence.contains(" miraculos care citește "), sentence)
     }
 
     @Test

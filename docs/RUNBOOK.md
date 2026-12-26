@@ -54,6 +54,7 @@ Render.com -> Supabase (PostgreSQL)
 - In production, auto-migrate at startup is disabled (`%prod.quarkus.flyway.migrate-at-start=false`). No Flyway tracking table exists on prod.
 - Apply production schema changes via GitHub Actions: `.github/workflows/database.yml` → `run-migrations` with explicit versions (e.g. `V4,V5`).
 - For V6–V9 follow the [LOC rollout](loc.md) before deploying either consumer. Refresh via `import-loc` and restart Render to refresh its counts.
+- Before merging the mixed-tense generators into master, confirm the V9 import has populated both tenses and both runtime roles can read them. A green production gate can trigger deployment immediately. CI uses isolated fixtures and cannot verify live readiness.
 - Required GitHub secrets: `SUPABASE_DB_URL`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD`.
 
 ## Monitoring

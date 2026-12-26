@@ -332,7 +332,8 @@ function countCacheKey(filters: QueryFilter[]): string {
 async function randomRow<T extends WordRow>(
   select: string,
   filters: QueryFilter[],
-  cache?: CountCache
+  cache?: CountCache,
+  table: "generation_words" | "generation_verbs" = "generation_words"
 ): Promise<T | null> {
   const client = getSupabaseClient();
   if (!client) throw new Error(supabaseError ?? "Supabase client unavailable.");
@@ -345,12 +346,12 @@ async function randomRow<T extends WordRow>(
     if (result.error) throw result.error instanceof Error ? result.error : new Error(String(result.error));
   }
 
-  const cKey = countCacheKey(filters);
+  const cKey = table + "|" + countCacheKey(filters);
   const usedCachedCount = cache?.has(cKey) ?? false;
   let count: number | null | undefined = cache?.get(cKey);
 
   if (count === undefined) {
-    let countQ = client.from("generation_words").select("word", { count: "exact", head: true });
+    let countQ = client.from(table).select("word", { count: "exact", head: true });
     for (const f of filters) countQ = applyFilter(countQ, f);
     const resp = await countQ;
     requireSuccess(resp);
@@ -361,7 +362,7 @@ async function randomRow<T extends WordRow>(
 
   // Fetch one at random offset
   const offset = Math.floor(Math.random() * count);
-  let dataQ = client.from("generation_words").select(select);
+  let dataQ = client.from(table).select(select);
   for (const f of filters) dataQ = applyFilter(dataQ, f);
   const resp = await dataQ.range(offset, offset).limit(1);
   requireSuccess(resp);
@@ -371,7 +372,7 @@ async function randomRow<T extends WordRow>(
   // filters), retry once with a fresh count to handle small-pool edge cases.
   if ((!data || data.length === 0) && usedCachedCount) {
     cache?.delete(cKey);
-    let freshQ = client.from("generation_words").select("word", { count: "exact", head: true });
+    let freshQ = client.from(table).select("word", { count: "exact", head: true });
     for (const f of filters) freshQ = applyFilter(freshQ, f);
     const freshResp = await freshQ;
     requireSuccess(freshResp);
@@ -379,7 +380,7 @@ async function randomRow<T extends WordRow>(
     if (!freshCount) return null;
     if (cache) cache.set(cKey, freshCount);
     const retryOffset = Math.floor(Math.random() * freshCount);
-    let retryQ = client.from("generation_words").select(select).range(retryOffset, retryOffset).limit(1);
+    let retryQ = client.from(table).select(select).range(retryOffset, retryOffset).limit(1);
     for (const f of filters) retryQ = applyFilter(retryQ, f);
     const retryResp = await retryQ;
     requireSuccess(retryResp);
@@ -512,13 +513,13 @@ async function randomAdjByRhyme(
 }
 
 async function randomVerb(
-  minR: number, maxR: number, exclude: string[] = [], cache?: CountCache
+  tense: "present" | "imperfect", minR: number, maxR: number, exclude: string[] = [], cache?: CountCache
 ): Promise<Verb> {
   const row = await randomRow<Verb>(VERB_SELECT, [
-    { column: "type", op: "eq", value: "V" },
+    { column: "tense", op: "eq", value: tense },
     ...rarityFilters(minR, maxR),
     ...excludeFilters(exclude),
-  ], cache);
+  ], cache, "generation_verbs");
   if (!row) failConstraint("No verbs found");
   return row;
 }
@@ -527,31 +528,31 @@ async function randomVerbBySyllables(
   syllables: number, minR: number, maxR: number, cache?: CountCache
 ): Promise<Verb | null> {
   return randomRow<Verb>(VERB_SELECT, [
-    { column: "type", op: "eq", value: "V" },
+    { column: "tense", op: "eq", value: "present" },
     { column: "syllables", op: "eq", value: syllables },
     ...rarityFilters(minR, maxR),
-  ], cache);
+  ], cache, "generation_verbs");
 }
 
 async function randomVerbByRhyme(
   rhyme: string, minR: number, maxR: number, exclude: string[] = [], cache?: CountCache
 ): Promise<Verb | null> {
   return randomRow<Verb>(VERB_SELECT, [
-    { column: "type", op: "eq", value: "V" },
+    { column: "tense", op: "eq", value: "imperfect" },
     { column: "rhyme", op: "eq", value: rhyme },
     ...rarityFilters(minR, maxR),
     ...excludeFilters(exclude),
-  ], cache);
+  ], cache, "generation_verbs");
 }
 
 async function randomVerbByPrefix(
   prefix: string, minR: number, maxR: number, cache?: CountCache
 ): Promise<Verb | null> {
   return randomRow<Verb>(VERB_SELECT, [
-    { column: "type", op: "eq", value: "V" },
-    { column: "word", op: "like", value: `${prefix}%` },
+    { column: "tense", op: "eq", value: "present" },
+    { column: "prefix", op: "eq", value: prefix },
     ...rarityFilters(minR, maxR),
-  ], cache);
+  ], cache, "generation_verbs");
 }
 
 // --- Tautogram: batch prefix probing ---
@@ -582,37 +583,47 @@ async function randomPrefixWithAllTypes(
   )];
   if (prefixes.length === 0) return null;
 
-  // The generation view can return all verbs after the first PostgREST page.
-  // Keep the accumulated matches across pages in a stable row order.
+  // The two views paginate independently. A lemma cannot qualify a prefix.
   const orFilter = prefixes.map((p) => `word.like.${p}%`).join(",");
-  const stats = new Map<string, { types: Set<string>; nouns: Set<string> }>();
+  const nouns = new Map<string, Set<string>>();
+  const adjectives = new Set<string>();
+  const verbs = new Set<string>();
   const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
-    const { data: candidates, error } = await client
-      .from("generation_words").select("word, type")
+  const loadPage = (from: number, moreWords: boolean, moreVerbs: boolean) => Promise.all([
+    moreWords ? client.from("generation_words").select("word, type")
+      .in("type", ["N", "A"]).gte("rarity_level", minR).lte("rarity_level", maxR)
+      .or(orFilter).order("id").range(from, from + pageSize - 1) : null,
+    moreVerbs ? client.from("generation_verbs").select("prefix")
+      .eq("tense", "present").in("prefix", prefixes)
       .gte("rarity_level", minR).lte("rarity_level", maxR)
-      .or(orFilter).order("id").range(from, from + pageSize - 1);
-    if (error) throw error;
-    if (!candidates?.length) return null;
-
-    for (const { word, type } of candidates) {
-      const prefix = word.substring(0, 2);
-      if (!stats.has(prefix)) stats.set(prefix, { types: new Set(), nouns: new Set() });
-      const entry = stats.get(prefix)!;
-      entry.types.add(type);
-      if (type === "N") entry.nouns.add(word);
+      .order("id").range(from, from + pageSize - 1) : null,
+  ]);
+  let moreWords = true;
+  let moreVerbs = true;
+  for (let from = 0; moreWords || moreVerbs; from += pageSize) {
+    const [words, forms] = await loadPage(from, moreWords, moreVerbs);
+    if (words?.error) throw words.error;
+    if (forms?.error) throw forms.error;
+    for (const { word, type } of words?.data ?? []) {
+      const prefix = word.slice(0, 2);
+      if (type === "A") adjectives.add(prefix);
+      if (type === "N") {
+        if (!nouns.has(prefix)) nouns.set(prefix, new Set());
+        nouns.get(prefix)!.add(word);
+      }
     }
-
-    const valid = prefixes.filter((p) => {
-      const entry = stats.get(p);
-      return entry && entry.types.size === 3 && entry.nouns.size >= 2;
-    });
+    for (const { prefix } of forms?.data ?? []) verbs.add(prefix);
+    const valid = prefixes.filter(p =>
+      (nouns.get(p)?.size ?? 0) >= 2 && adjectives.has(p) && verbs.has(p)
+    );
     if (valid.length) return valid[Math.floor(Math.random() * valid.length)];
-    if (candidates.length < pageSize) return null;
+    moreWords = words?.data?.length === pageSize;
+    moreVerbs = forms?.data?.length === pageSize;
   }
+  return null;
 }
 
-// --- Mirror: bulk rhyme group discovery (1-2 queries instead of up to 45) ---
+// --- Mirror: paginated rhyme group discovery ---
 
 async function findTwoVerbRhymeGroups(
   minR: number, maxR: number
@@ -620,37 +631,30 @@ async function findTwoVerbRhymeGroups(
   const client = getSupabaseClient();
   if (!client) throw new Error(supabaseError ?? "Supabase client unavailable.");
 
-  // Fetch all verb rhymes in rarity range in a single bulk query,
-  // then group client-side. Paginate to handle Supabase's 1000-row default.
-  const allRhymes: string[] = [];
-  let from = 0;
+  // Exclusion is by displayed form. Two IDs spelling the same word cannot rhyme together.
+  const groups = new Map<string, Set<string>>();
   const pageSize = 1000;
-  while (true) {
+  for (let from = 0; ; from += pageSize) {
     const { data, error } = await client
-      .from("generation_words")
-      .select("rhyme")
-      .eq("type", "V")
+      .from("generation_verbs")
+      .select("word, rhyme")
+      .eq("tense", "imperfect")
       .gte("rarity_level", minR)
       .lte("rarity_level", maxR)
+      .order("id")
       .range(from, from + pageSize - 1);
 
-    if (error || !data || data.length === 0) break;
-    for (const row of data) allRhymes.push(row.rhyme);
+    if (error) throw error;
+    if (!data?.length) break;
+    for (const { rhyme, word } of data) {
+      if (!groups.has(rhyme)) groups.set(rhyme, new Set());
+      groups.get(rhyme)!.add(word);
+    }
     if (data.length < pageSize) break;
-    from += pageSize;
   }
 
-  if (allRhymes.length === 0) return null;
-
-  // Count occurrences per rhyme
-  const rhymeCounts = new Map<string, number>();
-  for (const r of allRhymes) {
-    rhymeCounts.set(r, (rhymeCounts.get(r) ?? 0) + 1);
-  }
-
-  // Filter to rhymes with 2+ verbs
-  const validRhymes = [...rhymeCounts.entries()]
-    .filter(([, count]) => count >= 2)
+  const validRhymes = [...groups]
+    .filter(([, words]) => words.size >= 2)
     .map(([rhyme]) => rhyme);
 
   if (validRhymes.length < 2) return null;
@@ -739,7 +743,7 @@ async function genDefinition(minR: number, maxR: number, cache?: CountCache): Pr
   const [defined, adj, verb] = await Promise.all([
     randomNoun(minR, maxR, [], cache),
     randomAdj(minR, maxR, [], cache),
-    randomVerb(minR, maxR, [], cache),
+    randomVerb("present", minR, maxR, [], cache),
   ]);
   const noun = await randomNoun(minR, maxR, [defined.word], cache);
   const obj = await randomNoun(minR, maxR, [defined.word, noun.word], cache);
@@ -756,7 +760,7 @@ async function genDistih(minR: number, maxR: number, cache?: CountCache): Promis
     const [n1, a1, v] = await Promise.all([
       randomNoun(minR, maxR, usedN, cache),
       randomAdj(minR, maxR, usedA, cache),
-      randomVerb(minR, maxR, usedV, cache),
+      randomVerb("imperfect", minR, maxR, usedV, cache),
     ]);
     usedN.push(n1.word);
     usedA.push(a1.word);
