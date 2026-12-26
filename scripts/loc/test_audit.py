@@ -185,6 +185,8 @@ class AuditTest(unittest.TestCase):
                     + "'V','653','',0,0,0,0,0,0);\n"
                 )
             (root / "import-loc.sql").write_text(
+                "COPY pg_temp.verb_input FROM STDIN;\nmerge\tpresent\tmerge\t2\trge\tme\n"
+                "merge\timperfect\tmergea\t2\tgea\tme\n\\.\n"
                 "COPY pg_temp.loc_input FROM STDIN;\nmerge\tV\t\\N\t2\trge\tm\tmerge\tV\t653\t\n\\.\n"
             )
             (root / "loc6-rehearsal").mkdir()
