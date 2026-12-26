@@ -256,3 +256,15 @@
 - Pocock TDD through resolver, loader, report, PostgreSQL, consumer exports and pinned snapshot download. Four exact MF triples, 37 repeated occurrences, 76,248 eligible entries, zero fallbacks.
 - PostgreSQL 17.9 isolated import, reimport and rollback passed. LOC5 rehearsal retained 77,698 original rows and inserted 9,641 IDs. Both external readers accepted test exports. No live DB operation or deployment.
 - 21 Python, 94 JVM, 320 Node tests including shared, lint/build/check and pinned regeneration passed. Added verify-loc before downtime because the upstream SQL URL rotates.
+
+## 2026-12-26 — RCA frățicăl
+- Read-only investigation. Legacy masculine ă + l reproduced exact output. LOC 5/6 flat lists contain frățică only for this stem. All seven M84 singular definite slots missing in the pinned report. V7 filters these from generation. PR #11 merged, no Database Operations runs visible. Live deployment and DB state unconfirmed.
+
+## 2026-12-26 — Production verification
+- Read-only. Render dashboard marks af39dab live, Vercel production alias points to 40c3200. Supabase has 77,698 words, no V6/V7 views or inventory. ID 259796 stores frățicăl. Both live versions can emit the reported comparison.
+
+## 2026-12-26 — Production LOC 6.0 cutover
+- Public master 8fd76aa. GitHub verify-loc passed. Restored private backup locally in isolated PG17 with heap. Ran the database.yml run-migrations and import-loc steps locally with existing DB credentials because Actions lacked repository secrets. V6, V7 and import complete.
+- Render Public Git Repository and direct full-tree Vercel deployment both live at 8fd76aa. Old GitHub source redirects to archive, Vercel git_info_fail. Direct build uses public/version.txt. Manual deployment required.
+- Initial Vercel 503 under load and slow Render queries. Red regression on repeated joins. V8 deployed after isolated full rehearsal. 84,133 generation rows identical and distinct by ID. One large-offset query fell from 359 ms to 72 ms. All 77,698 original rows still identical including revisions. Added 9,641 IDs.
+- Live smoke regression caught omitted timestamp and minimalist in the test. Corrected exact contract check. JVM and npm run smoke:parity passed. Six populated browser cards in both 1–2 and 1–5. Simultaneous wide requests can still exceed 8s or return a constraint message.

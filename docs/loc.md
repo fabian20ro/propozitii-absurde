@@ -134,7 +134,13 @@ Local preparation accepts the same environment variable. Hash checks always appl
 2. Pause Render, Vercel, crossword builds and classifier writes. Back up
    words, sequences, classifier history and private schema. Confirm restore.
    Production has no Flyway history. On PostgreSQL 15+ run Database Operations
-   → `run-migrations` with `V6,V7` if through V5, or `V7` if V6 already exists.
+   → `run-migrations` with `V6,V7,V8` if through V5. Skip applied versions.
+   On an existing LOC 6.0 import with V7, run only V8. It projects eligible
+   forms by ID from the active inventory, so no additional import is needed.
+   Verify the generation rows match before and after V8. RLS and rarity
+   continue to come from public.words at query time. Future imports refresh
+   generation_forms in the activation transaction. Never rerun V7 alone
+   over V8 because it would replace the activation function.
    V7 starts with empty active keys. Run `import-loc` on the same commit.
    One transaction replaces private data and inserts only missing
    (word, type, gender) keys. Existing matching IDs share paradigms and
@@ -142,7 +148,8 @@ Local preparation accepts the same environment variable. Hash checks always appl
    New IDs receive the DB default rarity 4 pending external classification.
 3. Compare original rows and revisions with backup. Check counts by type
    and rarity. Verify RLS and Render SELECT on public.words, public.loc_words,
-   public.generation_words, loc_private.active_keys and loc_private.loc_consensus.
+   public.generation_words, loc_private.generation_forms, loc_private.active_keys
+   and loc_private.loc_consensus.
    Supabase API roles receive read grants on the views. Run the exports below.
    Smoke-test both clients, restart Render to refresh counts and promote the
    shared API source separately. Keep the approved artifacts for recovery.

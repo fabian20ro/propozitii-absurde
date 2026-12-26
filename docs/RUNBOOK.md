@@ -53,7 +53,7 @@ Render.com -> Supabase (PostgreSQL)
 - Schema migrations via Flyway files in `src/main/resources/db/migration/`.
 - In production, auto-migrate at startup is disabled (`%prod.quarkus.flyway.migrate-at-start=false`). No Flyway tracking table exists on prod.
 - Apply production schema changes via GitHub Actions: `.github/workflows/database.yml` → `run-migrations` with explicit versions (e.g. `V4,V5`).
-- For V6 and V7 follow the [LOC rollout](loc.md) before deploying either consumer. Refresh via `import-loc` and restart Render to refresh its counts.
+- For V6–V8 follow the [LOC rollout](loc.md) before deploying either consumer. Refresh via `import-loc` and restart Render to refresh its counts.
 - Required GitHub secrets: `SUPABASE_DB_URL`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD`.
 
 ## Monitoring
@@ -176,3 +176,18 @@ Behavior:
 | Prod flyway auto-migrate | disabled | `application.properties` |
 | Health path | `/q/health` | Quarkus config |
 | Rarity range | `minRarity=1..5` (default 1), `rarity=1..5` (default 2) | `PhraseResource.kt` |
+
+### Production deployment checks after the LOC 6.0 switch
+
+- Check the GitHub source is `fabian20ro/propozitii-absurde` (repository ID
+  `1322516687`). The original GitHub URL redirects to an archived repository.
+- Render uses Public Git Repository on master with manual Docker deploys.
+  Verify the selected commit is Live and check `/q/health`.
+- Vercel Git access failed with `git_info_fail`. The working manual production
+  release uploaded the entire tracked Git tree with the original lockfile.
+  Build with `npm run build && mkdir -p public && echo "$SOURCE_SHA" > public/version.txt`
+  using the verified source SHA as SOURCE_SHA. Use output directory `public`.
+  Verify the production alias, `/version.txt` and the API response.
+- Run `npm run smoke:parity` for the six shared fields, timestamp and Vercel's
+  minimalist field. Check the browser at 1–2 and 1–5. Measure both latency and
+  content since an unsatisfied constraint can return HTTP 200.

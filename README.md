@@ -90,7 +90,7 @@ In local dev/test, Quarkus Dev Services auto-provisions PostgreSQL via Docker, s
 
 ### LOC morphology
 
-Render and Vercel read `generation_words` (V6 + V7, LOC 6.0). Prepare the pinned data and rehearse
+Render and Vercel read `generation_words` (V6–V8, LOC 6.0). Prepare the pinned data and rehearse
 the import before switching clients. See the [coverage, sources and rollout guide](docs/loc.md).
 
 ```bash

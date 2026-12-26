@@ -96,7 +96,7 @@ BEGIN
 END $$;
 SQL
   for pass in 1 2; do
-    cat "$migrations"/V6__loc_forms.sql "$migrations"/V7__activate_loc6.sql
+    cat "$migrations"/V6__loc_forms.sql "$migrations"/V7__activate_loc6.sql "$migrations"/V8__generation_by_id.sql
     synthetic_import
     cat <<'SQL'
 DO $$
@@ -195,6 +195,24 @@ SELECT (SELECT count(*) FROM loc_private.loc_forms) AS paradigms,
        (SELECT count(*) FROM public.words) AS inventory, count(*) AS eligible FROM public.generation_words;
 SQL
   fi
+  cat <<'SQL'
+-- Generation must not repeat the expensive spelling and gender joins per draw.
+DO $$
+DECLARE plan json;
+BEGIN
+  EXECUTE 'EXPLAIN (FORMAT JSON) SELECT word, articulated FROM public.generation_words
+           WHERE type=''N'' AND rarity_level BETWEEN 1 AND 5 LIMIT 1 OFFSET 35000' INTO plan;
+  ASSERT plan::text NOT LIKE '%loc_consensus%', 'repeated morphology lookup on the generation path';
+  ASSERT NOT EXISTS (
+    (SELECT * FROM public.generation_words EXCEPT ALL SELECT * FROM public.loc_words
+      WHERE word NOT LIKE '%-%' AND (type='V' OR articulated IS NOT NULL OR feminine IS NOT NULL))
+    UNION ALL
+    (SELECT * FROM public.loc_words WHERE word NOT LIKE '%-%' AND
+      (type='V' OR articulated IS NOT NULL OR feminine IS NOT NULL)
+      EXCEPT ALL SELECT * FROM public.generation_words)
+  );
+END $$;
+SQL
   cat scripts/rollback-loc.sql
   cat <<'SQL'
 SELECT pg_temp.check_inventory();
@@ -208,7 +226,7 @@ END $$;
 SQL
   # The same import works on an empty database.
   printf 'CREATE DATABASE fresh;\n\\connect fresh\n'
-  cat "$migrations"/V[1-7]__*.sql
+  cat "$migrations"/V[1-8]__*.sql
   if [[ ${1:-} == --full ]]; then
     cat build/import-loc.sql
     cat <<'SQL'

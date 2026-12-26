@@ -139,6 +139,8 @@ Obsolete lessons move to Archive section at bottom (with date and reason). Never
 
 **[2026-12-26]** LOC 6 inserts preserve individual rows but change classifier inventory fingerprints. Renew campaign checks after import. Use loc_words for active exports and generation_words for sentences. Verify pinned dump availability before V7.
 
+**[2026-12-26]** Verify the GitHub repository ID and the commit behind each live domain after a rename. The old name can resolve to an archive. Compare actual generation query plans after LOC imports. Preparing forms per ID avoids repeated morphology joins while retaining live scores and RLS.
+
 ## Archive
 
 **[Archived 2026-07-29] [2026-02-18]** Supabase SDK has no query retries — Obsolete after Supabase added automatic transient GET/HEAD retries. The query-efficiency mitigations remain valid and are preserved in the current architecture lesson above.
