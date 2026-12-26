@@ -184,11 +184,28 @@ that commit. Database migrations remain manual. The separate GitHub Pages
 workflow runs for frontend changes and uses a distinct job name to avoid
 colliding with the backend check.
 
-Vercel requires these seven GitHub checks on the production SHA: `build`,
-`test`, `Test Results`, `Analyze (actions)`, `Analyze (java-kotlin)`,
-`Analyze (javascript-typescript)` and `Analyze (python)`. Keep these names
-unique. Update Vercel Deployment Checks when adding or renaming CI jobs.
-If a required check is missing, inspect workflow filters before retrying.
+Vercel requires only the GitHub check `production-gate` for Production.
+[The workflow](../.github/workflows/production-gate.yml) runs on every push
+to master. PRs run the offline tests as `Test production gate`.
+
+- [The gate](../scripts/ci/production_gate.py) requires all seven baseline
+  GitHub Actions results in `REQUIRED` on the exact commit. It also checks
+  newly reported jobs, workflow runs and the latest status in each context.
+  Leave the gate independent of other jobs. It ignores its own job and run
+  and the `Vercel` status from `vercel[bot]` to avoid a promotion deadlock.
+- Only successful results pass. Failed, skipped, neutral and cancelled results
+  block release. Allow 30 seconds with a stable green set before promotion.
+  Missing required results or prolonged pending jobs time out after 15 minutes.
+  API errors fail closed. Inspect the gate log for the missing or failed name.
+- Additional checks reported during that window are picked up automatically.
+  A check that never starts or first appears after the gate exits cannot be
+  discovered. Add new mandatory GitHub Actions job names to `REQUIRED` and
+  the test fixture, and run them on every master push. Keep names unique.
+  Update the same list when renaming a required job. A check that depends on
+  production promotion must not be a prerequisite for that promotion.
+- Test locally with `python3 -B -m unittest discover -s scripts/ci -v`.
+  After a transient failure, resolve or rerun failing checks first, then
+  rerun Production gate on the same SHA. Check the live SHA before retrying.
 
 - Both apps need access to `fabian20ro/propozitii-absurde` (repository ID
   `1322516687`). The original GitHub URL redirects to an archived repository.
@@ -199,7 +216,8 @@ If a required check is missing, inspect workflow filters before retrying.
   page to the merge commit and check [health](https://propozitii-nostime.onrender.com/q/health).
 - Vercel tracks `master` in Production with automatic domain assignment.
   It can build during CI. Production traffic stays on the previous deployment
-  until the required GitHub checks pass. Use output directory `public` and the following project build override.
+  until `production-gate` passes. Use output directory `public` and the
+  following project build override.
   Compare [version.txt](https://propozitii-nostime.vercel.app/version.txt)
   with the same merge SHA after the deployment is Ready.
 
