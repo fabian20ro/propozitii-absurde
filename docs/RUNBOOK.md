@@ -177,17 +177,36 @@ Behavior:
 | Health path | `/q/health` | Quarkus config |
 | Rarity range | `minRarity=1..5` (default 1), `rarity=1..5` (default 2) | `PhraseResource.kt` |
 
-### Production deployment checks after the LOC 6.0 switch
+### Automatic production deployments
 
-- Check the GitHub source is `fabian20ro/propozitii-absurde` (repository ID
+Every merge or direct push to `master` runs the backend and Node suites on
+that commit. Database migrations remain manual. The separate GitHub Pages
+workflow runs for frontend changes and uses a distinct job name to avoid
+colliding with the backend check.
+
+Vercel requires these seven GitHub checks on the production SHA: `build`,
+`test`, `Test Results`, `Analyze (actions)`, `Analyze (java-kotlin)`,
+`Analyze (javascript-typescript)` and `Analyze (python)`. Keep these names
+unique. Update Vercel Deployment Checks when adding or renaming CI jobs.
+If a required check is missing, inspect workflow filters before retrying.
+
+- Both apps need access to `fabian20ro/propozitii-absurde` (repository ID
   `1322516687`). The original GitHub URL redirects to an archived repository.
-- Render uses Public Git Repository on master with manual Docker deploys.
-  Verify the selected commit is Live and check `/q/health`.
-- Vercel Git access failed with `git_info_fail`. The working manual production
-  release uploaded the entire tracked Git tree with the original lockfile.
-  Build with `npm run build && mkdir -p public && echo "$SOURCE_SHA" > public/version.txt`
-  using the verified source SHA as SOURCE_SHA. Use output directory `public`.
-  Verify the production alias, `/version.txt` and the API response.
+- Render uses **Git Provider** with Docker, branch `master`, **Auto-Deploy →
+  After CI Checks Pass**. Keep build filters empty. Render waits for GitHub
+  checks before starting the deployment. It accepts neutral and skipped
+  results, so keep master CI unconditional. Match the Live SHA on the Deploys
+  page to the merge commit and check [health](https://propozitii-nostime.onrender.com/q/health).
+- Vercel tracks `master` in Production with automatic domain assignment.
+  It can build during CI. Production traffic stays on the previous deployment
+  until the required GitHub checks pass. Use output directory `public` and the following project build override.
+  Compare [version.txt](https://propozitii-nostime.vercel.app/version.txt)
+  with the same merge SHA after the deployment is Ready.
+
+  ```sh
+  npm run build && mkdir -p public && printf '%s\n' "${VERCEL_GIT_COMMIT_SHA:-$(git rev-parse HEAD)}" > public/version.txt
+  ```
+
 - Run `npm run smoke:parity` for the six shared fields, timestamp and Vercel's
   minimalist field. Check the browser at 1–2 and 1–5. Measure both latency and
   content since an unsatisfied constraint can return HTTP 200.
