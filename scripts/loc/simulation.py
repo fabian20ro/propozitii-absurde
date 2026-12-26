@@ -18,6 +18,10 @@ TEMPLATES = {
 RANGES = ((1, 2), (1, 5), (4, 5))
 
 
+def templates_for(backend):
+    return [k for k in TEMPLATES if k != "minimalist" or backend == "vercel"]
+
+
 class Exhausted(Exception):
     pass
 
@@ -233,9 +237,7 @@ def simulate(words, scales, seeds):
         }
         for backend, ranges in cells.items():
             group = ranges[f"{lo}-{hi}"] = {}
-            for kind in TEMPLATES:
-                if kind == "minimalist" and backend == "render":
-                    continue
+            for kind in templates_for(backend):
                 results = {
                     v: trials(pool, kind, backend, seeds) for v, pool in pools.items()
                 }
