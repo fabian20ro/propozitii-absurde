@@ -179,17 +179,27 @@ Behavior:
 
 ### Automatic production deployments
 
-Each merge or direct push to `master` triggers both backend providers through
-their GitHub Apps. Database migrations remain manual. GitHub Pages has its own
-workflow for changes under `frontend/`.
+Every merge or direct push to `master` runs the backend and Node suites on
+that commit. Database migrations remain manual. The separate GitHub Pages
+workflow runs for frontend changes and uses a distinct job name to avoid
+colliding with the backend check.
+
+Vercel requires these seven GitHub checks on the production SHA: `build`,
+`test`, `Test Results`, `Analyze (actions)`, `Analyze (java-kotlin)`,
+`Analyze (javascript-typescript)` and `Analyze (python)`. Keep these names
+unique. Update Vercel Deployment Checks when adding or renaming CI jobs.
+If a required check is missing, inspect workflow filters before retrying.
 
 - Both apps need access to `fabian20ro/propozitii-absurde` (repository ID
   `1322516687`). The original GitHub URL redirects to an archived repository.
 - Render uses **Git Provider** with Docker, branch `master`, **Auto-Deploy →
-  On Commit**. Keep build filters empty. Match the Live SHA on the Deploys
+  After CI Checks Pass**. Keep build filters empty. Render waits for GitHub
+  checks before starting the deployment. It accepts neutral and skipped
+  results, so keep master CI unconditional. Match the Live SHA on the Deploys
   page to the merge commit and check [health](https://propozitii-nostime.onrender.com/q/health).
 - Vercel tracks `master` in Production with automatic domain assignment.
-  Use output directory `public` and the following project build override.
+  It can build during CI. Production traffic stays on the previous deployment
+  until the required GitHub checks pass. Use output directory `public` and the following project build override.
   Compare [version.txt](https://propozitii-nostime.vercel.app/version.txt)
   with the same merge SHA after the deployment is Ready.
 

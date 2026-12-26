@@ -3,20 +3,6 @@ name: Build Backend
 on:
   push:
     branches: [master]
-    paths:
-      - 'src/**'
-      - 'api/**'
-      - 'scripts/loc/**'
-      - 'scripts/*-loc.*'
-      - 'shared-api/src/**'
-      - 'build.gradle'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'settings.gradle'
-      - 'vercel.json'
-      - 'Dockerfile'
-      - 'gradle/**'
-      - '.github/workflows/backend.yml'
   pull_request:
     branches: [master]
     paths:
@@ -118,4 +104,4 @@ jobs:
           files: build/test-results/test/*.xml
           comment_mode: off
 
-  # Render deployment happens automatically via render.yaml when pushed to master
+  # Production promotion depends on stable GitHub check names. See docs/RUNBOOK.md.
