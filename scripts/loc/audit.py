@@ -219,10 +219,15 @@ def read_import(lines, source):
     return dict(entries), forms
 
 
-def report(rows, entries, forms, evidence, details):
+def active_rows(rows, entries):
     rows = list(validated(rows))
     if {tuple(row[1:4]) for row in rows} != entries.keys():
         raise ValueError("Active snapshot and LOC keys disagree")
+    return rows
+
+
+def report(rows, entries, forms, evidence, details):
+    rows = active_rows(rows, entries)
     counts = defaultdict(Counter)
     for r in inspect_ids(rows, entries, forms, evidence):
         details.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -304,7 +309,7 @@ def verify_inputs(root, pins, extra=()):
                 raise ValueError(f"SHA256 mismatch for {name}")
 
 
-def run(root, pins):
+def run_report(root, pins, reporter, filename):
     verify_inputs(root, pins, (SNAPSHOT, "import-loc.sql"))
     with ZipFile(root / "loc-baza-6.0.zip") as archive:
         source = archive.read("loc-baza-6.0.txt").decode().splitlines()
@@ -319,14 +324,18 @@ def run(root, pins):
         temporary = Path(out.name)
         try:
             with out:
-                summary = report(rows, entries, forms, evidence, out)
-            temporary.replace(root / "morphology-ids.jsonl")
+                summary = reporter(rows, entries, forms, evidence, out)
+            temporary.replace(root / filename)
         finally:
             temporary.unlink(missing_ok=True)
     return summary
 
 
-if __name__ == "__main__":
+def run(root, pins):
+    return run_report(root, pins, report, "morphology-ids.jsonl")
+
+
+def audit_pins():
     pins = {
         SNAPSHOT: "cde43eb0a020403ab255855cb885d766f6d8902012ecf3000aaeee4a8834ac2b"
     }
@@ -335,4 +344,8 @@ if __name__ == "__main__":
         digest, path = line.split()
         if path == "build/import-loc.sql":
             pins["import-loc.sql"] = digest
-    print(json.dumps(run(Path("build"), pins), indent=2, sort_keys=True))
+    return pins
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(Path("build"), audit_pins()), indent=2, sort_keys=True))

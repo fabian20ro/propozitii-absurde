@@ -133,10 +133,17 @@ Local preparation accepts the same environment variable. Hash checks always appl
 2. Pause Render, Vercel, crossword builds and classifier writes. Back up
    words, sequences, classifier history and private schema. Confirm restore.
    Production has no Flyway history. On PostgreSQL 15+ run Database Operations
-   → `run-migrations` with `V6,V7,V8,V9` if through V5. Skip applied versions.
-   For an existing V8 deployment run only `V9`. Each of V7–V9 replaces
+   → `run-migrations` with `V6,V7,V8,V9,V10` if through V5. Skip applied versions.
+   For V8 run `V9,V10`. Each of V7–V9 replaces
    the activation function. Never rerun an older version over a newer one.
-   Run `import-loc` on the same commit before restarting. V9 alone leaves
+   **On populated V9 apply only V10 before merging either generator.**
+   No reimport or restart required for this view. Verify SELECT on
+   public.generation_heads and loc_private.blocked_heads for the Render role,
+   plus PostgREST access to generation_heads as anon. Check that the view
+   has four fewer rows than eligible nouns on this snapshot.
+   [Nominal audit and evidence](loc6-nominals.md).
+
+   For a new V9 installation run `import-loc` on the same commit before restarting. V9 alone leaves
    the new view empty on first installation. Use the V9 import only.
    One transaction replaces private data and inserts only missing
    (word, type, gender) keys. Existing matching IDs share paradigms and

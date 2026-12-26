@@ -17,6 +17,8 @@ class LocGenerationTest {
                     word varchar, type varchar, gender varchar, articulated varchar, feminine varchar,
                     rarity_level int default 2, rhyme varchar default 'orb', syllables int default 2,
                     articulated_syllables int default 3, feminine_syllables int default 2)""")
+                stmt.execute("""CREATE VIEW generation_heads AS
+                    SELECT word, rarity_level FROM generation_words WHERE type='N' AND word='zi'""")
                 stmt.execute("INSERT INTO generation_words(word,type) VALUES ('orbita','V')")
                 stmt.execute("""CREATE TABLE generation_verbs (
                     word varchar, tense varchar, rarity_level int, syllables int, rhyme varchar, prefix varchar)""")
@@ -67,7 +69,15 @@ class LocGenerationTest {
             }
         }
         val repo = WordRepository(source).apply { initCounts() }
-        assertTrue(DefinitionProvider(repo, 2, 2).getSentence().contains(" care orbitează "))
+        val sentence = DefinitionProvider(repo, 2, 2).getSentence()
+        assertTrue(sentence.startsWith("ZI: ") && sentence.contains(" care orbitează "), sentence)
+        source.connection.use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("UPDATE generation_words SET rarity_level=1 WHERE word='zi'")
+                stmt.execute("INSERT INTO generation_words(word,type,gender,articulated) VALUES ('casă','N','F','casa')")
+            }
+        }
+        assertThrows<IllegalStateException> { DefinitionProvider(repo, 2, 2).getSentence() }
     }
 
     @Test

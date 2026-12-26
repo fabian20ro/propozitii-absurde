@@ -301,7 +301,7 @@ interface Verb {
   rhyme: string;
 }
 
-type WordRow = Noun | Adjective | Verb;
+type WordRow = { word: string };
 
 export interface QueryFilter {
   column: string;
@@ -333,7 +333,7 @@ async function randomRow<T extends WordRow>(
   select: string,
   filters: QueryFilter[],
   cache?: CountCache,
-  table: "generation_words" | "generation_verbs" = "generation_words"
+  table: "generation_words" | "generation_verbs" | "generation_heads" = "generation_words"
 ): Promise<T | null> {
   const client = getSupabaseClient();
   if (!client) throw new Error(supabaseError ?? "Supabase client unavailable.");
@@ -741,10 +741,11 @@ async function genComparison(minR: number, maxR: number, cache?: CountCache): Pr
 
 async function genDefinition(minR: number, maxR: number, cache?: CountCache): Promise<string> {
   const [defined, adj, verb] = await Promise.all([
-    randomNoun(minR, maxR, [], cache),
+    randomRow<WordRow>("word", rarityFilters(minR, maxR), cache, "generation_heads"),
     randomAdj(minR, maxR, [], cache),
     randomVerb("present", minR, maxR, [], cache),
   ]);
+  if (!defined) failConstraint("No definition heads found");
   const noun = await randomNoun(minR, maxR, [defined.word], cache);
   const obj = await randomNoun(minR, maxR, [defined.word, noun.word], cache);
   const raw = `${defined.word.toUpperCase()}: ${noun.articulated} ${adjForGender(adj, noun.gender)} care ${verb.word} ${obj.articulated}.`;
