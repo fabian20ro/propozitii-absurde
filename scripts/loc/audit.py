@@ -195,6 +195,9 @@ def read_import(lines, source):
                 values = [None if x == r"\N" else x for x in row[6:9]]
                 count = None if row[10] == r"\N" else int(row[10])
                 forms[key] = (*values, count)
+            elif table == "pg_temp.verb_input":
+                # Audit independently against Dexonline, never use derived slots as evidence.
+                continue
             elif table == "pg_temp.loc_input":
                 key = tuple(row[6:])
                 ref = identity(key)

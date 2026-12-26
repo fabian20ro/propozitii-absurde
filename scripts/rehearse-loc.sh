@@ -4,10 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 migrations=src/main/resources/db/migration
 if [[ ${1:-} == --full ]]; then
+  shasum -a 256 -c scripts/loc/outputs.sha256
   test -s build/import-loc.sql && test -s build/loc.tsv || { echo 'Generate build/loc.tsv and build/import-loc.sql first.' >&2; exit 1; }
 fi
 
-synthetic_import() {
+synthetic_inventory() {
     cat <<'SQL'
 BEGIN;
 DELETE FROM loc_private.loc_forms;
@@ -40,6 +41,34 @@ INSERT INTO pg_temp.loc_input VALUES
 ('merge','V',NULL,2,'rge','m','m''erge','V','1',''),
 ('nou','V',NULL,1,'nou','n','n''ou','V','1',''),
 ('nou','V',NULL,1,'nou','n','n''ou','VT','2','');
+SQL
+}
+
+synthetic_import() {
+    synthetic_inventory
+    cat <<'SQL'
+CREATE TEMP TABLE IF NOT EXISTS verb_input (LIKE loc_private.verb_slots INCLUDING ALL) ON COMMIT DROP;
+INSERT INTO pg_temp.verb_input VALUES
+('merge','present','merge',2,'rge','me'),
+('merge','imperfect','mergea',2,'gea','me'),
+('nou','present',NULL,NULL,NULL,NULL),
+('nou','imperfect','noua',2,'oua','no');
+-- Validate against the staged inventory before V7 allocates IDs or revisions.
+DO $$
+BEGIN
+  BEGIN
+    DELETE FROM pg_temp.verb_input WHERE lemma='nou' AND tense='present';
+    PERFORM loc_private.activate_loc6();
+    RAISE EXCEPTION 'missing null slot accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE pg_temp.verb_input SET lemma='nóu' WHERE lemma='nou';
+    PERFORM loc_private.activate_loc6();
+    RAISE EXCEPTION 'mismatched verb identity accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
 SELECT loc_private.activate_loc6();
 -- Never replace a complete release with a truncated or mismatched source.
 DO $$
@@ -81,7 +110,8 @@ INSERT INTO public.words (word, type, gender, syllables, rhyme, first_letter, ar
 ('abhorat','A',NULL,3,'rat','a',NULL,4),
 ('accesare','N','F',4,'are','a',NULL,4),
 ('retired','V',NULL,2,'ed','r',NULL,2),
-('merge','V',NULL,2,'ge','m',NULL,2);
+('merge','V',NULL,2,'ge','m',NULL,2),
+('merge','V',NULL,2,'ge','m',NULL,5);
 CREATE TEMP TABLE before_import AS SELECT to_jsonb(w) AS snapshot FROM public.words w;
 CREATE TEMP TABLE before_seq AS SELECT last_value FROM revision_seq;
 CREATE FUNCTION pg_temp.check_inventory() RETURNS void LANGUAGE plpgsql AS $$
@@ -97,6 +127,12 @@ END $$;
 SQL
   for pass in 1 2; do
     cat "$migrations"/V6__loc_forms.sql "$migrations"/V7__activate_loc6.sql "$migrations"/V8__generation_by_id.sql
+    if [[ $pass == 1 ]]; then
+      # Exercise the actual upgrade from a populated V8.
+      synthetic_inventory
+      printf 'SELECT loc_private.activate_loc6(); COMMIT;\n'
+    fi
+    cat "$migrations"/V9__verb_slots.sql
     synthetic_import
     cat <<'SQL'
 DO $$
@@ -117,6 +153,7 @@ END $$;
 SET ROLE anon;
 DO $$
 BEGIN
+  ASSERT NOT EXISTS (SELECT FROM public.generation_verbs);
   ASSERT NOT EXISTS (SELECT FROM public.generation_words WHERE word IN ('conflict','missing','absent','merge'));
   ASSERT (SELECT array_agg(rarity_level::int ORDER BY id) FROM public.generation_words
           WHERE word='barem' AND articulated='baremul' AND articulated_syllables=3) = ARRAY[1,5];
@@ -125,6 +162,11 @@ RESET ROLE;
 SET ROLE service_role;
 DO $$
 BEGIN
+  ASSERT (SELECT array_agg(rarity_level::int ORDER BY id) FROM public.generation_verbs
+          WHERE lemma='merge' AND tense='imperfect' AND word='mergea'
+          AND syllables=2 AND rhyme='gea' AND prefix='me') = ARRAY[2,5];
+  ASSERT (SELECT count(*) FROM public.generation_verbs) = 5;
+  ASSERT NOT EXISTS (SELECT FROM public.generation_verbs WHERE lemma='nou' AND tense='present');
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='merge' AND type='V');
   ASSERT EXISTS (SELECT FROM public.loc_words WHERE word='missing' AND articulated IS NULL);
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='negru' AND feminine='neagră' AND feminine_syllables=2);
@@ -132,6 +174,8 @@ END $$;
 RESET ROLE;
 DO $$
 BEGIN
+  ASSERT NOT has_table_privilege('anon','public.generation_verbs','INSERT,DELETE,UPDATE');
+  ASSERT NOT has_table_privilege('anon','loc_private.verb_slots','INSERT,DELETE,UPDATE');
   ASSERT NOT has_table_privilege('anon','loc_private.loc_forms','SELECT');
   ASSERT NOT has_table_privilege('anon','loc_private.loc6_added_ids','SELECT');
   ASSERT NOT has_table_privilege('anon','public.loc_words','INSERT,DELETE,UPDATE');
@@ -218,6 +262,8 @@ SQL
 SELECT pg_temp.check_inventory();
 DO $$
 BEGIN
+  ASSERT to_regclass('public.generation_verbs') IS NULL;
+  ASSERT to_regclass('loc_private.verb_slots') IS NULL;
   ASSERT to_regclass('public.generation_words') IS NULL;
   ASSERT to_regclass('public.loc_words') IS NULL;
   ASSERT EXISTS (SELECT FROM loc_private.loc6_added_ids JOIN public.words USING(id) WHERE word='nou');
@@ -226,12 +272,19 @@ END $$;
 SQL
   # The same import works on an empty database.
   printf 'CREATE DATABASE fresh;\n\\connect fresh\n'
-  cat "$migrations"/V[1-8]__*.sql
+  cat "$migrations"/V[1-9]__*.sql
   if [[ ${1:-} == --full ]]; then
     cat build/import-loc.sql
     cat <<'SQL'
 DO $$
 BEGIN
+  ASSERT (SELECT count(*) FROM loc_private.verb_slots) = 15256;
+  ASSERT (SELECT count(*) FROM public.generation_verbs WHERE tense='present') = 7107;
+  ASSERT (SELECT count(*) FROM public.generation_verbs WHERE tense='imperfect') = 7425;
+  ASSERT EXISTS (SELECT FROM public.generation_verbs WHERE lemma='cădea' AND tense='present'
+                 AND word='cade' AND prefix='ca' AND syllables=2 AND rhyme='ade');
+  ASSERT (SELECT array_agg(word) FROM public.generation_verbs WHERE lemma='fi') = ARRAY['era'];
+  ASSERT NOT EXISTS (SELECT FROM public.generation_verbs WHERE lemma='avea');
   ASSERT (SELECT count(*) FROM public.words) = 85500;
   ASSERT (SELECT count(*) FROM loc_private.loc6_added_ids) = 85500;
   ASSERT (SELECT count(*) FROM public.loc_words) = 85500;
@@ -253,6 +306,14 @@ BEGIN
 END $$;
 SQL
   fi
+  cat <<'SQL'
+-- Reading scores must not require another morphology refresh.
+UPDATE public.words SET rarity_level=1 WHERE word='merge' AND type='V';
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM public.generation_verbs WHERE lemma='merge' AND rarity_level=1) = 2;
+END $$;
+SQL
 } | docker run --rm -i --network none --user postgres --entrypoint sh "${POSTGRES_IMAGE:-postgres:17}" -ec '
   initdb -D /tmp/pg -A trust --encoding=UTF8 --no-locale >/dev/null
   pg_ctl -D /tmp/pg -l /tmp/pg.log -o "-c listen_addresses= -k /tmp" -w start || { cat /tmp/pg.log; exit 1; }

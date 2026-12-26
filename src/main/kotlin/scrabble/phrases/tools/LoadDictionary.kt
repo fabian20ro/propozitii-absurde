@@ -1,6 +1,8 @@
 package scrabble.phrases.tools
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import scrabble.phrases.words.NounGender
+import scrabble.phrases.words.Verb
 import scrabble.phrases.words.WordUtils
 import java.io.File
 
@@ -30,7 +32,35 @@ fun reportLoc(lines: Sequence<String>, csv: Appendable): List<LocRow> {
     }.toList()
 }
 
-fun writeLocImport(rows: List<LocRow>, inventory: Sequence<String>, sql: Appendable, csv: Appendable) {
+private fun stageVerbs(verbs: Sequence<String>, sql: Appendable) {
+    val json = ObjectMapper()
+    sql.appendLine("CREATE TEMP TABLE IF NOT EXISTS verb_input (LIKE loc_private.verb_slots INCLUDING ALL) ON COMMIT DROP;")
+    sql.appendLine("COPY pg_temp.verb_input FROM STDIN;")
+    for (line in verbs) {
+        val row = json.readTree(line)
+        val word = row.required("word").textValue()
+        require(!word.isNullOrEmpty() && word.all { it.isLetter() || it == '-' })
+        for (tense in listOf("present", "imperfect")) {
+            val slot = row.required(tense)
+            val fields = if (slot.isNull) List(4) { "\\N" } else {
+                val form = slot.required("form").textValue()
+                val count = slot.required("syllables")
+                require(!form.isNullOrEmpty() && form.all(Char::isLetter))
+                val verb = Verb(form)
+                require(count.isInt && count.intValue() == verb.syllables)
+                require(slot.required("rhyme").textValue() == verb.rhyme)
+                require(slot.required("prefix").textValue() == form.take(2))
+                listOf(form, count.asText(), verb.rhyme, form.take(2))
+            }
+            sql.appendLine((listOf(word, tense) + fields).joinToString("\t"))
+        }
+    }
+    sql.appendLine("\\.")
+}
+
+fun writeLocImport(
+    rows: List<LocRow>, inventory: Sequence<String>, sql: Appendable, csv: Appendable, verbs: Sequence<String>
+) {
     sql.appendLine("\\set ON_ERROR_STOP on")
     sql.appendLine("BEGIN;")
     sql.appendLine("LOCK TABLE loc_private.loc_forms IN EXCLUSIVE MODE;")
@@ -73,6 +103,7 @@ fun writeLocImport(rows: List<LocRow>, inventory: Sequence<String>, sql: Appenda
         }
     }
     sql.appendLine("\\.")
+    stageVerbs(verbs, sql)
     sql.appendLine("SELECT loc_private.activate_loc6();")
     sql.appendLine("COMMIT;")
 }
@@ -84,7 +115,9 @@ fun main() {
         val rows = File("build/loc.tsv").useLines { reportLoc(it, csv) }
         require(rows.size == 79227) { "Incomplete LOC 6.0 paradigms" }
         File("build/import-loc.sql").bufferedWriter().use { sql ->
-            writeLocImport(rows, inventory.asSequence(), sql, csv)
+            File("build/loc-verb-metadata.jsonl").useLines { verbs ->
+                writeLocImport(rows, inventory.asSequence(), sql, csv, verbs)
+            }
         }
     }
 }

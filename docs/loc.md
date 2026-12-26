@@ -7,7 +7,7 @@ Dexonline still lists 5.0 as official. The ignored local words.txt matched 5.0
 and is no longer read or packaged. [Input hashes](../scripts/loc/sources.sha256)
 pin both 6.0 ZIPs and the [SQL dump](https://dexonline.ro/static/download/dex-database.sql.gz).
 [Output hashes](../scripts/loc/outputs.sha256) cover the full inventory,
-duplicate counts, distinct paradigms, CSV and transactional import.
+duplicate counts, distinct paradigms, verb evidence and metadata, CSV and transactional import.
 
 Only published download sets are read. The SQL header credits dexonline
 2004–2026 and declares GPL-2.0-or-later. The [site license](https://dexonline.ro/licenta)
@@ -99,7 +99,7 @@ legacy equivalent. The baseline reproduces the former functions per input.
 
 ## Reproduce
 
-Use Python 3.10+, Java 25, curl, shasum and Docker from the repository root.
+Use Python 3.11+, Java 25, curl, shasum and Docker from the repository root.
 
 ```sh
 python3 -B -m unittest discover scripts/loc
@@ -114,8 +114,7 @@ The first preparation downloads missing inputs. Keep a private copy outside
 `build/` before cleaning. The SQL URL rotates. On checksum mismatch stop,
 restore the pinned file to `build/dex.sql.gz` or review schema, class mappings,
 coverage and independent examples before updating both manifests. With
-cached inputs use `python3 scripts/loc/loc.py`, `./gradlew --offline prepareLoc`
-and `python3 scripts/loc/loc_report.py`. Inspect `build/loc.csv` and
+cached inputs the same preparation script verifies the local files. Inspect `build/loc.csv` and
 `build/loc.tsv`. See build/loc-duplicates.tsv for multiplicities.
 For a fresh runner after dump rotation, set the Actions secret
 `LOC_DEX_SNAPSHOT_URL` to a private HTTPS copy of the exact compressed dump.
@@ -134,14 +133,11 @@ Local preparation accepts the same environment variable. Hash checks always appl
 2. Pause Render, Vercel, crossword builds and classifier writes. Back up
    words, sequences, classifier history and private schema. Confirm restore.
    Production has no Flyway history. On PostgreSQL 15+ run Database Operations
-   → `run-migrations` with `V6,V7,V8` if through V5. Skip applied versions.
-   On an existing LOC 6.0 import with V7, run only V8. It projects eligible
-   forms by ID from the active inventory, so no additional import is needed.
-   Verify the generation rows match before and after V8. RLS and rarity
-   continue to come from public.words at query time. Future imports refresh
-   generation_forms in the activation transaction. Never rerun V7 alone
-   over V8 because it would replace the activation function.
-   V7 starts with empty active keys. Run `import-loc` on the same commit.
+   → `run-migrations` with `V6,V7,V8,V9` if through V5. Skip applied versions.
+   For an existing V8 deployment run only `V9`. Each of V7–V9 replaces
+   the activation function. Never rerun an older version over a newer one.
+   Run `import-loc` on the same commit before restarting. V9 alone leaves
+   the new view empty on first installation. Use the V9 import only.
    One transaction replaces private data and inserts only missing
    (word, type, gender) keys. Existing matching IDs share paradigms and
    retain individual scores. No changes to existing words or their schema.
@@ -149,7 +145,8 @@ Local preparation accepts the same environment variable. Hash checks always appl
 3. Compare original rows and revisions with backup. Check counts by type
    and rarity. Verify RLS and Render SELECT on public.words, public.loc_words,
    public.generation_words, loc_private.generation_forms, loc_private.active_keys
-   and loc_private.loc_consensus.
+   and loc_private.loc_consensus. Also verify SELECT on public.generation_verbs
+   and loc_private.verb_slots for the runtime role.
    Supabase API roles receive read grants on the views. Run the exports below.
    Smoke-test both clients, restart Render to refresh counts and promote the
    shared API source separately. Keep the approved artifacts for recovery.
@@ -222,5 +219,31 @@ See the [offline sentence trial](loc6-benchmark.md) for private inputs and resul
 ## Verb forms
 
 [Offline verb extraction](loc6-verbs.md) records third-person singular
-present and imperfect evidence separately. The existing nominal import,
-database views and both generators remain unchanged.
+present and imperfect evidence separately. The [tense benchmark](loc6-verb-benchmark.md)
+compares policies. Template changes are outside this migration.
+
+The Kotlin importer stages both tenses for every exact verb spelling in
+the same transaction as the nominal forms and inventory. V9 checks the
+staged key set before allocating IDs. A null slot records missing consensus.
+The private table has one row per lemma and tense and indexes for filtering
+by tense with syllables, rhyme or prefix. The security-invoker view
+`public.generation_verbs` joins available slots to eligible V rows by exact
+spelling. It exposes `id, lemma, rarity_level, tense, word, syllables, rhyme, prefix`.
+Here `word` is the displayed form. Filter by one tense per query. All IDs
+sharing a lemma retain their own live scores and words RLS. No changes
+to the classifier schema or to crossword exports.
+
+After import, check coverage with a privileged read connection.
+
+```sql
+SELECT tense, count(*) AS slots, count(form) AS available
+FROM loc_private.verb_slots GROUP BY tense;
+
+SELECT tense, count(*) AS eligible_ids, count(DISTINCT id) AS distinct_ids
+FROM public.generation_verbs GROUP BY tense;
+```
+
+Expect 7,628 slots per tense, 7,107 available for present and 7,425 for
+imperfect. The two ID counts must agree within each tense. On a fresh
+import they equal the available counts. Historical duplicate IDs can
+increase both. The existing views continue to expose the lemma.

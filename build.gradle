@@ -84,11 +84,11 @@ tasks.register("testVercelFallback", Exec) {
     outputs.upToDateWhen { false }
 }
 
-// H2 uses its own generation_words fixture. Exercise PostgreSQL V6–V8 separately
+// H2 uses its own generation_words fixture. Exercise PostgreSQL V6–V9 separately
 // with scripts/rehearse-loc.sh (security_invoker, materialized view and grants).
 processTestResources {
     from('src/main/resources/db/migration') {
-        exclude 'V6__loc_forms.sql', 'V7__activate_loc6.sql', 'V8__generation_by_id.sql'
+        exclude 'V6__loc_forms.sql', 'V7__activate_loc6.sql', 'V8__generation_by_id.sql', 'V9__verb_slots.sql'
         into 'db/testmigration'
     }
 }
