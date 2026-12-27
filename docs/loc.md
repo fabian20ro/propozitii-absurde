@@ -236,7 +236,7 @@ compares policies. Render and Vercel use the following mixed policy.
 | Haiku | Present | Three syllables in the displayed verb |
 | Tautogram | Present | Same first two letters after inflection |
 | Distih | Imperfect | Two different displayed verbs |
-| Mirror | Imperfect | [ABBA by final three letters](loc6-rhymes.md), four different displayed verbs |
+| Mirror | Imperfect | [ABBA with three-letter matches and two-letter contrast](loc6-rhymes.md), four different displayed verbs |
 
 Comparison keeps the fixed copula and Vercel minimalist has no verb.
 Both generators filter by the original ID’s rarity. An unavailable slot
@@ -244,8 +244,8 @@ never falls back to another tense or the lemma. A verified form can
 coincide with the lemma. Dexonline links use the displayed form.
 No semantic, transitivity or reflexivity constraints are applied.
 
-Two details differ from the offline trial. Mirror now requires at least
-two distinct spellings per rhyme group to match the exclusion rule.
+Mirror differs from the offline trial by requiring two distinct spellings
+per group and different final two letters between groups.
 Vercel probes the two views in parallel with separate 1,000-row pages
 ordered by ID. The benchmark models one combined stream. Its rates are
 estimates for the simulated policies.

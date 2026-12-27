@@ -34,7 +34,7 @@ For user-facing cold starts, the frontend also has a Vercel fallback API (`FALLB
 - `GET /api/comparison` — Comparison sentence ("X e mai adj decât Y")
 - `GET /api/definition` — Dictionary-style definition
 - `GET /api/tautogram` — All words start with same two-letter prefix
-- `GET /api/mirror` — [ABBA by final three letters](docs/loc6-rhymes.md) (4 lines)
+- `GET /api/mirror` — [ABBA with three-letter matches and two-letter contrast](docs/loc6-rhymes.md) (4 lines)
 - `GET /q/health` — Health check
 
 All sentence endpoints accept optional query parameter `rarity=1..5` (default `2`):

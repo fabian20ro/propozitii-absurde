@@ -6,6 +6,9 @@
 and [Vercel](../shared-api/src/domain.ts) end each line with a different
 third-person singular imperfect verb. Both enforce ABBA on the final
 three letters of the displayed forms, using the whole word if shorter.
+The last two letters of A must differ from those of B. Both backends
+pick A from all eligible groups, then B from all compatible groups.
+If no compatible pair exists, Mirror returns the usual placeholder.
 For example, *citea / cânta / planta / bătea* has keys *tea / nta / nta / tea*.
 All four Lexeme-linked InflectedForm records mark the final *a* for stress.
 
@@ -19,8 +22,7 @@ One spelling cannot supply a second pair. **No rarity range permits two
 distinct matching endings from the stress mark under the current policy.**
 
 The three-letter check itself passed for all 14,816 available ID-tense
-rows. No changes to the importer, tense policy, scores or generation
-queries are needed to meet that contract. Distih ends each line with an
+rows. The combined rule reuses these keys, the same tense and rarity scores. Distih ends each line with an
 adjective and has no enforced rhyme. Other templates do not select by rhyme.
 
 ## Reproduce
@@ -72,6 +74,7 @@ accumulates sets across pages ordered by ID. With stable data and fresh
 caches these rules yield the same sets. At 4–5 one group would qualify
 by row count alone and is correctly excluded.
 
+The audit retains the original three-letter baseline for comparison.
 For each key with n distinct words let p = n(n−1)/2. Two different keys
 fill ordered A and B pairs, with two orders per pair. This gives
 4 × ((Σp)² − Σp²) ordered verb quadruples. Counts exclude noun and
@@ -95,11 +98,11 @@ the same marked ending (1,631,717,559,048). The rest are `distinct` (0).
 
 For a stronger written contrast, keep the three-letter match inside each
 pair and also require A and B to differ on the last two letters.
-The current *citea / vedea / cădea / bătea* qualifies by *tea / dea* but
+The old *citea / vedea / cădea / bătea* qualifies by *tea / dea* but
 all four end in *ea*. The combined rule rejects it and retains
-*citea / cânta / planta / bătea*. This is an offline comparison only.
+*citea / cânta / planta / bătea*. The table measures the combined rule against the original baseline.
 
-| Levels | Two-letter groups | Current quadruples retaining ABBA on two letters | Retained | Forms with a known graphic ending | Graphic groups |
+| Levels | Two-letter groups | Combined-rule quadruples | Retained | Forms with a known graphic ending | Graphic groups |
 |---|---:|---:|---:|---:|---:|
 | 1–2 | 21 | 36,306,235,328 | 84.78% | 188 | 25 |
 | 1–5 | 21 | 1,400,128,198,360 | 85.80% | 483 | 32 |
@@ -108,6 +111,7 @@ all four end in *ea*. The combined rule rejects it and retains
 The combined rule retains 83.64% to 88.20% of possible ordered verb
 quadruples across the 15 ranges. In the JSON this is
 `current_by_two_letters.distinct / current_by_two_letters.total`.
+Here `current` names the original three-letter baseline in the audit.
 This ratio does not predict the generator's draw frequency.
 
 Using **only** two letters (`two_letters`) merges groups, allowing
