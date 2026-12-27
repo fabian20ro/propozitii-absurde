@@ -305,6 +305,10 @@ SQL
 DO $$
 BEGIN
   ASSERT (SELECT count(*) FROM loc_private.verb_slots) = 15256;
+  ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='abientin' AND gender='N'
+                 AND syllables=4 AND articulated='abientinul' AND articulated_syllables=4);
+  ASSERT EXISTS (SELECT FROM public.generation_words WHERE word='bronhie' AND gender='F'
+                 AND syllables=3 AND articulated='bronhia' AND articulated_syllables=2);
   ASSERT (SELECT count(*) FROM public.generation_words WHERE type='N') -
          (SELECT count(*) FROM public.generation_heads) = 4;
   ASSERT EXISTS (SELECT FROM public.generation_heads h JOIN public.generation_words w USING(id)

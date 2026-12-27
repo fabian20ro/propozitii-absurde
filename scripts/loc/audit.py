@@ -175,6 +175,13 @@ def identity(key):
 
 
 def read_import(lines, source):
+    entries, forms, _, _ = read_payload(lines, source)
+    return entries, forms
+
+
+def read_payload(lines, source):
+    bases = {}
+    verbs = {}
     expected = Counter(key for key in source if identity(key))
     entries = defaultdict(list)
     forms = {}
@@ -196,13 +203,19 @@ def read_import(lines, source):
                 count = None if row[10] == r"\N" else int(row[10])
                 forms[key] = (*values, count)
             elif table == "pg_temp.verb_input":
-                # Audit independently against Dexonline, never use derived slots as evidence.
-                continue
+                # Stored metadata only. Evidence comes independently from Dexonline.
+                lemma, tense, word, count, _, _ = row
+                if (lemma, tense) in verbs or (word == r"\N") != (count == r"\N"):
+                    raise ValueError("Invalid verb row")
+                verbs[lemma, tense] = None if word == r"\N" else (word, int(count))
             elif table == "pg_temp.loc_input":
                 key = tuple(row[6:])
                 ref = identity(key)
                 if ref != (row[0], row[1], "" if row[2] == r"\N" else row[2]):
                     raise ValueError("Invalid inventory identity")
+                count = int(row[3])
+                if bases.setdefault(ref, count) != count:
+                    raise ValueError("Inconsistent base counts")
                 if key not in imported:
                     entries[ref].append(key)
                 imported[key] += 1
@@ -216,7 +229,7 @@ def read_import(lines, source):
         or forms.keys() != {k for k in expected if identity(k)[1] != "V"}
     ):
         raise ValueError("LOC and imported paradigms disagree")
-    return dict(entries), forms
+    return dict(entries), forms, bases, verbs
 
 
 def active_rows(rows, entries):

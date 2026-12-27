@@ -58,6 +58,12 @@ private fun stageVerbs(verbs: Sequence<String>, sql: Appendable) {
     sql.appendLine("\\.")
 }
 
+// Full LOC base key only. See docs/loc6-syllables.md for the pinned pronunciation evidence.
+private val reviewedBaseCounts = mapOf(
+    "abient'in\tN\t29\tS" to 4, // a-bi-en-tin
+    "br'onhie\tF\t135\t" to 3 // bron-hi-e
+)
+
 fun writeLocImport(
     rows: List<LocRow>, inventory: Sequence<String>, sql: Appendable, csv: Appendable, verbs: Sequence<String>
 ) {
@@ -98,7 +104,8 @@ fun writeLocImport(
                 type == "N" -> code.take(1)
                 else -> "\\N"
             }
-            sql.appendLine(listOf(word, type, gender, WordUtils.computeSyllableNumber(word),
+            val count = reviewedBaseCounts[line] ?: WordUtils.computeSyllableNumber(word)
+            sql.appendLine(listOf(word, type, gender, count,
                 WordUtils.computeRhyme(word), word.first(), line).joinToString("\t"))
         }
     }
