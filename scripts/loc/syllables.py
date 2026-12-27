@@ -17,7 +17,7 @@ from audit import (
     exclusion_reason,
     forbidden,
     identity,
-    read_import,
+    read_payload,
     verify_inputs,
 )
 from export_consumers import HEADER
@@ -111,36 +111,10 @@ class Surface:
     stored: int
 
 
-def metadata(sql):
-    bases = {}
-    verbs = {}
-    for line in sql:
-        if not line.startswith("COPY "):
-            continue
-        table = line.split()[1]
-        for data in sql:
-            if data.rstrip() == r"\.":
-                break
-            row = data.rstrip("\n").split("\t")
-            if table == "pg_temp.loc_input":
-                key = identity(tuple(row[6:]))
-                count = int(row[3])
-                if bases.setdefault(key, count) != count:
-                    raise ValueError("Inconsistent base counts")
-            elif table == "pg_temp.verb_input":
-                lemma, tense, word, count, _, _ = row
-                if (lemma, tense) in verbs or (word == r"\N") != (count == r"\N"):
-                    raise ValueError("Invalid verb row")
-                verbs[lemma, tense] = None if word == r"\N" else (word, int(count))
+def inventory(rows, source, sql):
+    entries, forms, bases, verbs = read_payload(sql, source)
     if verbs.keys() != {(w, t) for w, p, _ in bases if p == "V" for t in TENSES}:
         raise ValueError("Incomplete V9 inventory")
-    return bases, verbs
-
-
-def inventory(rows, source, sql):
-    entries, forms = read_import(sql, source)
-    sql.seek(0)
-    bases, verbs = metadata(sql)
     for ident, base, pos, gender, level, _ in active_rows(rows, entries):
         key = base, pos, gender
         keys = entries[key]
@@ -148,9 +122,9 @@ def inventory(rows, source, sql):
             continue
         common = (ident, base, gender, int(level), keys)
         if pos == "V":
-            for index, tense in enumerate(TENSES):
+            for tense, slot in TENSES.items():
                 if pair := verbs[base, tense]:
-                    yield Surface(*common, tense, index, *pair)
+                    yield Surface(*common, tense, SLOTS["V"].index(slot), *pair)
             continue
         if pos == "A" or not any(forbidden(SLOTS[k[1]][0], k[3]) for k in keys):
             yield Surface(

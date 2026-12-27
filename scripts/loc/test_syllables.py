@@ -95,7 +95,7 @@ citi\timperfect\t\N\t\N\t\N\t\N
             ["3", "mare", "A", "", "4", "f"],
             ["4", "citi", "V", "", "1", "f"],
         ]
-        records = list(inventory(rows, [n, a, v], StringIO(sql)))
+        records = list(inventory(rows, [n, a, v], sql.splitlines(keepends=True)))
         self.assertEqual(
             [(r.id, r.role, r.word, r.stored, r.level) for r in records],
             [
