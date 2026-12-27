@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import ZipFile
@@ -204,10 +205,14 @@ def read_payload(lines, source):
                 forms[key] = (*values, count)
             elif table == "pg_temp.verb_input":
                 # Stored metadata only. Evidence comes independently from Dexonline.
-                lemma, tense, word, count, _, _ = row
+                lemma, tense, word, count, rhyme, _ = row
                 if (lemma, tense) in verbs or (word == r"\N") != (count == r"\N"):
                     raise ValueError("Invalid verb row")
-                verbs[lemma, tense] = None if word == r"\N" else (word, int(count))
+                if rhyme != (r"\N" if word == r"\N" else word[-3:]):
+                    raise ValueError("Invalid displayed verb rhyme")
+                verbs[lemma, tense] = (
+                    None if word == r"\N" else (word, int(count), rhyme)
+                )
             elif table == "pg_temp.loc_input":
                 key = tuple(row[6:])
                 ref = identity(key)
@@ -322,14 +327,17 @@ def verify_inputs(root, pins, extra=()):
                 raise ValueError(f"SHA256 mismatch for {name}")
 
 
-def run_report(root, pins, reporter, filename):
+@contextmanager
+def verified_audit(root, pins, filename):
     verify_inputs(root, pins, (SNAPSHOT, "import-loc.sql"))
     with ZipFile(root / "loc-baza-6.0.zip") as archive:
-        source = archive.read("loc-baza-6.0.txt").decode().splitlines()
-    with (root / "import-loc.sql").open(encoding="utf8") as sql:
-        entries, forms = read_import(sql, map(parse, source))
-    evidence = read_evidence(root, entries)
-    with (root / SNAPSHOT).open(encoding="utf8", newline="") as stream:
+        source = list(
+            map(parse, archive.read("loc-baza-6.0.txt").decode().splitlines())
+        )
+    with (
+        (root / SNAPSHOT).open(encoding="utf8", newline="") as stream,
+        (root / "import-loc.sql").open(encoding="utf8") as sql,
+    ):
         rows = csv.reader(stream)
         if next(rows, None) != HEADER:
             raise ValueError("Expected active source CSV")
@@ -337,11 +345,17 @@ def run_report(root, pins, reporter, filename):
         temporary = Path(out.name)
         try:
             with out:
-                summary = reporter(rows, entries, forms, evidence, out)
+                yield rows, source, sql, out
             temporary.replace(root / filename)
         finally:
             temporary.unlink(missing_ok=True)
-    return summary
+
+
+def run_report(root, pins, reporter, filename):
+    with verified_audit(root, pins, filename) as (rows, source, sql, out):
+        entries, forms = read_import(sql, source)
+        evidence = read_evidence(root, entries)
+        return reporter(rows, entries, forms, evidence, out)
 
 
 def run(root, pins):

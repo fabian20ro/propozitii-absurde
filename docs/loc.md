@@ -236,7 +236,7 @@ compares policies. Render and Vercel use the following mixed policy.
 | Haiku | Present | Three syllables in the displayed verb |
 | Tautogram | Present | Same first two letters after inflection |
 | Distih | Imperfect | Two different displayed verbs |
-| Mirror | Imperfect | ABBA, four different displayed verbs |
+| Mirror | Imperfect | [ABBA by final three letters](loc6-rhymes.md), four different displayed verbs |
 
 Comparison keeps the fixed copula and Vercel minimalist has no verb.
 Both generators filter by the original ID’s rarity. An unavailable slot
