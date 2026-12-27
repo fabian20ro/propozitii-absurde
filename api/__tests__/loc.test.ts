@@ -24,8 +24,10 @@ async function generate(rows: Record<string, string | number | undefined>[], typ
   }, async (input, init) => {
     const url = new URL(String(input));
     const verbs = url.pathname === "/rest/v1/generation_verbs";
-    if (!verbs && url.pathname !== "/rest/v1/generation_words") return new Response(null, { status: 403 });
-    const matches = rows.filter(row => Boolean(row.tense) === verbs && Array.from(url.searchParams).every(([key, filter]) => {
+    const heads = url.pathname === "/rest/v1/generation_heads";
+    if (!verbs && !heads && url.pathname !== "/rest/v1/generation_words") return new Response(null, { status: 403 });
+    const pool = heads ? rows.filter(row => row.type === "N" && row.blocked !== 1) : rows;
+    const matches = pool.filter(row => Boolean(row.tense) === verbs && Array.from(url.searchParams).every(([key, filter]) => {
       if (filter.startsWith("gte.")) return Number(row[key] ?? 2) >= Number(filter.slice(4));
       if (filter.startsWith("lte.")) return Number(row[key] ?? 2) <= Number(filter.slice(4));
       if (filter.startsWith("in.")) return filter.slice(4, -1).split(",").includes(String(row[key]));
@@ -117,6 +119,12 @@ it("renders the same single-line comparison as Render", async () => {
 it("uses care and the subject's gender in a definition", async () => {
   const rows = [...neuter, {type:"N", word:"zi", gender:"F", articulated:"ziua"}];
   expect(await generate(rows, "definition")).toBe("CALCULATOR: televizorul miraculos care citește ziua.");
+});
+
+it("keeps articulated nouns available when only one definition head is allowed", async () => {
+  const rows = [...neuter.map(row => ({ ...row, blocked: 1 })), { type: "N", word: "zi", gender: "F", articulated: "ziua" }];
+  expect(await generate(rows, "definition")).toBe("ZI: calculatorul miraculos care citește televizorul.");
+  expect(await generate(rows.map(row => ({ ...row, blocked: 1 })), "definition")).toBe(unsatisfied);
 });
 
 const verseRows = [

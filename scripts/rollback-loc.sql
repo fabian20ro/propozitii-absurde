@@ -1,5 +1,7 @@
 -- After reverting all consumers. Preserve every public.words row, including new IDs.
 BEGIN;
+DROP VIEW IF EXISTS public.generation_heads;
+DROP VIEW IF EXISTS loc_private.blocked_heads;
 DROP VIEW IF EXISTS public.generation_verbs;
 DROP TABLE IF EXISTS loc_private.verb_slots;
 DROP VIEW IF EXISTS public.generation_words;

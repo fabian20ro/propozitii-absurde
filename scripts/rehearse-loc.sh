@@ -133,6 +133,7 @@ SQL
       printf 'SELECT loc_private.activate_loc6(); COMMIT;\n'
     fi
     cat "$migrations"/V9__verb_slots.sql
+    cat "$migrations"/V10__definition_heads.sql
     synthetic_import
     cat <<'SQL'
 DO $$
@@ -153,12 +154,36 @@ END $$;
 SET ROLE anon;
 DO $$
 BEGIN
+  ASSERT (SELECT array_agg(rarity_level::int ORDER BY id) FROM public.generation_heads
+          WHERE word='barem') = ARRAY[1,5];
+  ASSERT NOT EXISTS (SELECT FROM public.generation_heads WHERE word IN ('merge','negru','missing'));
+  ASSERT NOT has_table_privilege('anon','public.generation_heads','INSERT,DELETE,UPDATE');
   ASSERT NOT EXISTS (SELECT FROM public.generation_verbs);
   ASSERT NOT EXISTS (SELECT FROM public.generation_words WHERE word IN ('conflict','missing','absent','merge'));
   ASSERT (SELECT array_agg(rarity_level::int ORDER BY id) FROM public.generation_words
           WHERE word='barem' AND articulated='baremul' AND articulated_syllables=3) = ARRAY[1,5];
 END $$;
 RESET ROLE;
+BEGIN;
+ALTER POLICY public_read ON public.words USING (type <> 'V' AND rarity_level <> 5);
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  ASSERT (SELECT array_agg(rarity_level::int) FROM public.generation_heads
+          WHERE word='barem') = ARRAY[1];
+END $$;
+ROLLBACK;
+BEGIN;
+-- One restricted paradigm rules out both equivalent IDs, only in the bare role.
+UPDATE loc_private.loc_forms SET restrictions='ASv' WHERE word='barem' AND model='24';
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT FROM public.generation_heads WHERE word='barem');
+  ASSERT (SELECT count(*) FROM public.generation_words WHERE word='barem') = 2;
+  ASSERT EXISTS (SELECT FROM public.generation_heads WHERE word='accesare');
+END $$;
+ROLLBACK;
 SET ROLE service_role;
 DO $$
 BEGIN
@@ -262,6 +287,7 @@ SQL
 SELECT pg_temp.check_inventory();
 DO $$
 BEGIN
+  ASSERT to_regclass('public.generation_heads') IS NULL;
   ASSERT to_regclass('public.generation_verbs') IS NULL;
   ASSERT to_regclass('loc_private.verb_slots') IS NULL;
   ASSERT to_regclass('public.generation_words') IS NULL;
@@ -272,13 +298,17 @@ END $$;
 SQL
   # The same import works on an empty database.
   printf 'CREATE DATABASE fresh;\n\\connect fresh\n'
-  cat "$migrations"/V[1-9]__*.sql
+  cat "$migrations"/V[1-9]__*.sql "$migrations"/V10__definition_heads.sql
   if [[ ${1:-} == --full ]]; then
     cat build/import-loc.sql
     cat <<'SQL'
 DO $$
 BEGIN
   ASSERT (SELECT count(*) FROM loc_private.verb_slots) = 15256;
+  ASSERT (SELECT count(*) FROM public.generation_words WHERE type='N') -
+         (SELECT count(*) FROM public.generation_heads) = 4;
+  ASSERT EXISTS (SELECT FROM public.generation_heads h JOIN public.generation_words w USING(id)
+                 WHERE w.word='con' AND w.gender='N');
   ASSERT (SELECT count(*) FROM public.generation_verbs WHERE tense='present') = 7107;
   ASSERT (SELECT count(*) FROM public.generation_verbs WHERE tense='imperfect') = 7425;
   ASSERT EXISTS (SELECT FROM public.generation_verbs WHERE lemma='cădea' AND tense='present'
@@ -296,6 +326,13 @@ BEGIN
   ASSERT EXISTS (SELECT FROM public.generation_words WHERE type='V');
 END $$;
 ANALYZE public.words;
+ANALYZE loc_private.loc_forms;
+-- Render random draw and Vercel exact count over the broadest range.
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT word FROM public.generation_heads
+WHERE rarity_level BETWEEN 1 AND 5 ORDER BY RANDOM() LIMIT 1;
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM public.generation_heads WHERE rarity_level BETWEEN 1 AND 5;
 -- Inspect the selective Mirror path on the full inventory. The planner may
 -- legitimately choose different indexes across PostgreSQL versions.
 EXPLAIN (ANALYZE, BUFFERS)

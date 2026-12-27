@@ -173,6 +173,15 @@ class WordRepository(private val dataSource: DataSource) {
         log.debug("selection strategy=$strategy type=$type rarity=${rarityDesc(minRarity, maxRarity)} $extras")
     }
 
+    fun getRandomDefinitionHead(minRarity: Int, maxRarity: Int): String {
+        val min = clampRarity(minRarity)
+        val max = clampRarity(maxRarity)
+        return queryRow(
+            "SELECT word FROM generation_heads WHERE rarity_level BETWEEN ? AND ? ORDER BY RANDOM() LIMIT 1",
+            { it.getString("word") }, min, max
+        ) ?: throw IllegalStateException("No definition heads for rarity ${rarityDesc(min, max)}")
+    }
+
     fun getRandomNoun(minRarity: Int = 1, maxRarity: Int = DEFAULT_MAX_RARITY, exclude: Set<String> = emptySet()): Noun {
         val min = clampRarity(minRarity)
         val max = clampRarity(maxRarity)
