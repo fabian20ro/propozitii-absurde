@@ -60,7 +60,8 @@ own rarity. Plurals remain available per model in the artifact and private
 table. Singular neuter takes masculine agreement, plural neuter takes
 feminine agreement (un barem corect, două bareme corecte). Existing
 generators use singular only. Kotlin constructors now require explicit
-forms. The existing syllable and rhyme algorithms are unchanged. Haiku
+forms. The [syllable audit](loc6-syllables.md) corrects two base noun counts
+by exact LOC key. Other counts remain estimates. Haiku
 requires 5/4+3/5 using the displayed forms. An unsatisfied constraint
 uses the existing failure path. Tautograms check the displayed prefix.
 Vercel now matches Render for single-line comparisons and tautograms,

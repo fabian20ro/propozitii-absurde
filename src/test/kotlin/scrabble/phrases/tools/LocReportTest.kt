@@ -6,6 +6,19 @@ import org.junit.jupiter.api.assertThrows
 
 class LocReportTest {
     @Test
+    fun onlyReviewedBaseParadigmsUseExplicitPronunciationCounts() {
+        val output = StringBuilder()
+        val inventory = sequenceOf(
+            "abient'in\tN\t29\tS", "br'onhie\tF\t135\t",
+            "abient'in\tN\t29\t", "br'onhie\tF\t136\t"
+        )
+        writeLocImport(emptyList(), inventory, output, StringBuilder(), emptySequence())
+        val counts = output.lines().filter { it.startsWith("abientin\t") || it.startsWith("bronhie\t") }
+            .map { it.split('\t')[3].toInt() }
+        assertEquals(listOf(4, 3, 3, 2), counts)
+    }
+
+    @Test
     fun actualFormSyllablesAndIndependentBaseline() {
         val row = "gr'eu\tA\t104\t\tgreu\t\tgrea\tgrei\tgrele\tok,ok,ok"
         val csv = StringBuilder()
