@@ -381,7 +381,7 @@ class WordRepository(private val dataSource: DataSource) {
             }
         }
         debugSelection("db_rhyme_groups", type, min, max, "minCount=$minCount")
-        return pickRhymeGroups(type, loadRhymeGroups(type, minCount, max, min))
+        return pickRhymeGroups(type, loadRhymeGroups(type, minCount, maxRarity = max, minRarity = min))
     }
 
     fun getRandomPrefixWithAllTypes(minRarity: Int = 1, maxRarity: Int = DEFAULT_MAX_RARITY): String? {
