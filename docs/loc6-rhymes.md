@@ -36,8 +36,8 @@ wc -l build/rhyme-verbs.jsonl
 shasum -a 256 build/rhyme-summary.json build/rhyme-verbs.jsonl
 ```
 
-- Aggregate SHA-256 `694551127ad17c745b987a099f60c9bf8f36a09401ff1ae447d93e0fafd8369e`
-- Private JSONL SHA-256 `3132b6112d1774b76a6a106aa0f8dd25c929056a8985db60ff8edcc66a34eb87`
+- Aggregate SHA-256 `fb25768eafc6c63ef77d023b6db8e579658958905074e1b6207efab50d103bd4`
+- Private JSONL SHA-256 `2c2bc1e9fdbb20c32d3c42c3c0a45015f41efaf6f25a7f9879edd2d37a3eb61d`
 
 The CLI verifies source, import and snapshot hashes before reading COPY
 records as data. Keep per-ID evidence under build/. No database required.
@@ -90,6 +90,38 @@ exhaustive. First set aside any unresolved spelling (including disagreement
 between IDs). Then count pairs differing within A or B as `split`
 (54,737,040 quadruples). Of those left, `collapsed` means both pairs have
 the same marked ending (1,631,717,559,048). The rest are `distinct` (0).
+
+## Two letters or the final syllable?
+
+For a stronger written contrast, keep the three-letter match inside each
+pair and also require A and B to differ on the last two letters.
+The current *citea / vedea / cădea / bătea* qualifies by *tea / dea* but
+all four end in *ea*. The combined rule rejects it and retains
+*citea / cânta / planta / bătea*. This is an offline comparison only.
+
+| Levels | Two-letter groups | Current quadruples retaining ABBA on two letters | Retained | Forms with a known graphic ending | Graphic groups |
+|---|---:|---:|---:|---:|---:|
+| 1–2 | 21 | 36,306,235,328 | 84.78% | 188 | 25 |
+| 1–5 | 21 | 1,400,128,198,360 | 85.80% | 483 | 32 |
+| 4–5 | 21 | 43,264,107,424 | 87.52% | 194 | 22 |
+
+The combined rule retains 83.64% to 88.20% of possible ordered verb
+quadruples across the 15 ranges. In the JSON this is
+`current_by_two_letters.distinct / current_by_two_letters.total`.
+This ratio does not predict the generator's draw frequency.
+
+Using **only** two letters (`two_letters`) merges groups, allowing
+4,154,757 pairs at 1–5 instead of 684,268. It loses the within-pair
+three-letter match. Both policies still face the same stress limitation.
+
+For `graphic_final` and `pronounced_final`, require the identical marked
+lemma and [complete segmentations](loc6-syllables.md) on every matching
+witness. All alternatives must agree on the final segment. Reject the
+whole spelling within a range if even one eligible ID lacks that evidence
+or disagrees. At 1–5 the graphic scenario covers 483 of 7,403 spellings
+and yields 11,453 pairs. No imperfect spelling qualifies for the
+pronunciation scenario. A phonetic final-syllable guarantee would leave
+Mirror empty under this evidence standard.
 
 ## Decision for a future experiment
 

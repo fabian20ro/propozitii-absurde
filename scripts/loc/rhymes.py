@@ -2,13 +2,14 @@
 
 import json
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import comb
 from pathlib import Path
 from zipfile import ZipFile
 
 from audit import audit_pins, dump_rows, forbidden, verified_audit
 from syllables import inventory as surfaces
+from syllables import segmentation
 from verbs import TENSES
 
 
@@ -23,26 +24,37 @@ class Verb:
 
 
 def inventory(rows, source, sql):
-    # read_payload rejects any stored key that differs from this suffix.
     for s in surfaces(rows, source, sql):
         if s.role in TENSES:
-            yield Verb(s.id, s.level, s.word, s.word[-3:], s.role, s.keys)
+            yield Verb(s.id, s.level, s.word, s.rhyme, s.role, s.keys)
+
+
+def final_segment(word, annotations):
+    endings = set()
+    for annotation in annotations:
+        for variant in annotation.split(","):
+            parts = segmentation(word, variant)
+            if not parts:
+                return None
+            endings.add(parts[-1])
+    return endings.pop() if len(endings) == 1 else None
 
 
 class Evidence:
     def __init__(self, lexemes, forms):
-        by_id = {i: (key, pron) for i, key, pron in lexemes}
+        by_id = {i: (key, pron, graphic) for i, key, pron, graphic in lexemes}
         self.index = defaultdict(set)
         for i, slot, marked, word in forms:
             if i in by_id:
-                key, pron = by_id[i]
-                self.index[key, slot].add((i, marked, word, pron))
+                key, pron, graphic = by_id[i]
+                self.index[key, slot].add((i, marked, word, pron, graphic))
 
     def inspect(self, v):
         witnesses = []
         tails = set()
         annotations = set()
         issues = set()
+        graphics, pronunciations = [], []
         slot = TENSES[v.tense]
         for key in v.keys:
             if forbidden(slot, key[3]):
@@ -50,7 +62,7 @@ class Evidence:
             forms = self.index.get((key, slot), ())
             if not forms:
                 issues.add("missing")
-            for i, marked, word, pron in forms:
+            for i, marked, word, pron, graphic in forms:
                 if word != v.word or marked.replace("'", "") != word:
                     raise ValueError("Inconsistent displayed surface")
                 witnesses.append((i, marked))
@@ -58,6 +70,8 @@ class Evidence:
                     issues.add("unmarked")
                 else:
                     tails.add(marked.split("'")[1])
+                graphics.append(graphic)
+                pronunciations.append(pron)
                 if marked != key[0]:
                     annotations.add("changed_form")
                 elif pron in ("", "NULL"):
@@ -67,7 +81,10 @@ class Evidence:
         if len(tails) > 1:
             issues.add("conflict")
         status = "+".join(sorted(issues)) or "marked"
+        exact = not issues and "changed_form" not in annotations
         return dict(
+            graphic_final=final_segment(v.word, graphics) if exact else None,
+            pronounced_final=final_segment(v.word, pronunciations) if exact else None,
             status=status,
             tail=None if issues else tails.pop(),
             pronunciation="unresolved" if issues else "+".join(sorted(annotations)),
@@ -112,8 +129,8 @@ def mirror(pool, lo, hi, tense="imperfect"):
             same += n
         matching.append(same)
     total = arrangements(pairs)
-    known = arrangements(resolved)
-    equal = arrangements(matching)
+    resolved_quads = arrangements(resolved)
+    within_pair_matches = arrangements(matching)
     collapsed = sum(arrangements(counts) for counts in by_tail.values())
     return dict(
         ids=sum(sizes.values()),
@@ -131,12 +148,41 @@ def mirror(pool, lo, hi, tense="imperfect"):
         pairs=sum(pairs),
         abba=dict(
             total=total,
-            distinct=equal - collapsed,
+            distinct=within_pair_matches - collapsed,
             collapsed=collapsed,
-            split=known - equal,
-            unresolved=total - known,
+            split=resolved_quads - within_pair_matches,
+            unresolved=total - resolved_quads,
         ),
     )
+
+
+def alternatives(pool, lo, hi):
+    selected = [
+        (v, tail) for v, tail in pool if v.tense == "imperfect" and lo <= v.level <= hi
+    ]
+    two = [(replace(v, rhyme=v.word[-2:]), tail) for v, tail in selected]
+    current = [(v, v.word[-2:]) for v, _ in selected]
+    return dict(
+        two_letters=mirror(two, lo, hi),
+        current_by_two_letters=mirror(current, lo, hi)["abba"],
+    )
+
+
+def segment_scenario(pool, lo, hi):
+    selected = [
+        (v, tail, end)
+        for v, tail, end in pool
+        if v.tense == "imperfect" and lo <= v.level <= hi
+    ]
+    endings = defaultdict(set)
+    for v, _, end in selected:
+        endings[v.word].add(end)
+    certain = [
+        (replace(v, rhyme=end), tail)
+        for v, tail, end in selected
+        if end is not None and len(endings[v.word]) == 1
+    ]
+    return mirror(certain, lo, hi)
 
 
 def load_evidence(root, verbs):
@@ -146,7 +192,7 @@ def load_evidence(root, verbs):
     for r in dump_rows(dump, "Lexeme", 23):
         key = r[1], r[14], r[15], r[16]
         if key in wanted and r[17] == "0":
-            lexemes.append((int(r[0]), key, r[11]))
+            lexemes.append((int(r[0]), key, r[11], r[10]))
     with ZipFile(root / "loc-flexiuni-6.0.zip") as archive:
         words = set(archive.read("loc-flexiuni-6.0.txt").decode().splitlines())
     slots = {str(slot) for slot in TENSES.values()}
@@ -166,18 +212,29 @@ def run(root, pins):
             tense: dict(stress=Counter(), pronunciation=Counter()) for tense in TENSES
         }
         pool = []
+        segments = {"graphic_final": [], "pronounced_final": []}
         for v in verbs:
             detail = evidence.inspect(v)
             report[v.tense]["stress"][detail["status"]] += 1
             report[v.tense]["pronunciation"][detail["pronunciation"]] += 1
             out.write(json.dumps({**vars(v), **detail}, ensure_ascii=False) + "\n")
             pool.append((v, detail["tail"]))
+            if v.tense == "imperfect":
+                for field in segments:
+                    segments[field].append((v, detail["tail"], detail[field]))
         for name, tense in (("mirror", "imperfect"), ("present_scenario", "present")):
             report[name] = {
                 f"{lo}-{hi}": mirror(pool, lo, hi, tense)
                 for lo in range(1, 6)
                 for hi in range(lo, 6)
             }
+        report["alternatives"] = {}
+        for lo in range(1, 6):
+            for hi in range(lo, 6):
+                cell = alternatives(pool, lo, hi)
+                for field, items in segments.items():
+                    cell[field] = segment_scenario(items, lo, hi)
+                report["alternatives"][f"{lo}-{hi}"] = cell
         return report
 
 

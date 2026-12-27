@@ -39,20 +39,22 @@ class RhymeTest(unittest.TestCase):
         key = ("cit'i", "VT", "3", "")
         v = Verb("7", 1, "citea", "tea", "imperfect", [key])
         ev = Evidence(
-            [(3, key, "ci-t'i")],
+            [(3, key, "ci-t'i", "ci-ti")],
             [(3, 56, "cit'ește", "citește"), (3, 68, "cite'a", "citea")],
         )
         self.assertEqual(
             ev.inspect(v),
             dict(
                 status="marked",
+                graphic_final=None,
+                pronounced_final=None,
                 tail="a",
                 pronunciation="changed_form",
                 witnesses=[(3, "cite'a")],
             ),
         )
         other = ("ab'ate", "V", "12", "")
-        ev = Evidence([(8, other, "ab'ate")], [(8, 56, "ab'ate", "abate")])
+        ev = Evidence([(8, other, "ab'ate", "")], [(8, 56, "ab'ate", "abate")])
         result = ev.inspect(Verb("8", 1, "abate", "ate", "present", [other]))
         self.assertEqual(result["tail"], "ate")
         self.assertEqual(result["pronunciation"], "annotated")
@@ -74,13 +76,15 @@ class RhymeTest(unittest.TestCase):
                 if marked:
                     forms.append((2, 68, marked, "xia"))
                 ev = Evidence(
-                    [(1, k, ""), (2, alt, ""), (3, (*alt[:3], ""), "")], forms
+                    [(1, k, "", ""), (2, alt, "", ""), (3, (*alt[:3], ""), "", "")],
+                    forms,
                 )
                 result = ev.inspect(v)
                 self.assertEqual(result["status"], status)
                 self.assertIsNone(result["tail"])
         ev = Evidence(
-            [(1, k, ""), (2, alt, "")], [(1, 68, "xi'a", "xia"), (2, 68, "x'a", "xa")]
+            [(1, k, "", ""), (2, alt, "", "")],
+            [(1, 68, "xi'a", "xia"), (2, 68, "x'a", "xa")],
         )
         with self.assertRaisesRegex(ValueError, "surface"):
             ev.inspect(v)
@@ -244,6 +248,62 @@ class RhymeTest(unittest.TestCase):
         from rhymes import Evidence, Verb
 
         key = ("x'a", "V", "1", "P")
-        ev = Evidence([(1, key, "")], [(1, 68, "x'a", "xa")])
+        ev = Evidence([(1, key, "", "")], [(1, 68, "x'a", "xa")])
         with self.assertRaisesRegex(ValueError, "forbidden"):
             ev.inspect(Verb("1", 1, "xa", "xa", "imperfect", [key]))
+
+    def test_two_letters_merge_tea_and_dea_but_keep_a_separate_nta(self):
+        from rhymes import Verb, alternatives
+
+        words = ["citea", "bătea", "vedea", "cădea", "planta", "cânta"]
+        pool = [
+            (Verb(str(i), 1, w, w[-3:], "imperfect", []), "a")
+            for i, w in enumerate(words)
+        ]
+        result = alternatives(pool, 1, 1)
+        self.assertEqual(result["two_letters"]["groups"], 2)
+        self.assertEqual(result["two_letters"]["pairs"], 7)
+        self.assertEqual(result["two_letters"]["abba"]["total"], 48)
+        self.assertEqual(result["current_by_two_letters"]["distinct"], 16)
+        self.assertEqual(result["current_by_two_letters"]["collapsed"], 8)
+
+    def test_final_segment_requires_complete_agreement_and_never_uses_another_surface(
+        self,
+    ):
+        from rhymes import Evidence, Verb
+
+        key = ("abrog'a", "VT", "1", "")
+        v = Verb("1", 1, "abroga", "oga", "imperfect", [key])
+        for graphic, last in [
+            ("a-bro-ga", "ga"),
+            ("a-bro-ga, ab-ro-ga", "ga"),
+            ("a-bro-ga, a-brog-a", None),
+            ("-ro-ga", None),
+        ]:
+            ev = Evidence([(3, key, "", graphic)], [(3, 68, "abrog'a", "abroga")])
+            detail = ev.inspect(v)
+            self.assertEqual(detail["graphic_final"], last)
+            self.assertIsNone(detail["pronounced_final"])
+        ev = Evidence([(3, key, "a-bro-ga", "")], [(3, 68, "abrog'a", "abroga")])
+        self.assertEqual(ev.inspect(v)["pronounced_final"], "ga")
+
+    def test_graphic_pool_excludes_uncertain_spellings_before_forming_pairs(self):
+        from rhymes import Verb, segment_scenario
+
+        rows = [
+            ("axia", "ia"),
+            ("bxia", "ia"),
+            ("cxia", "ia"),
+            ("alta", "ta"),
+            ("cânta", "ta"),
+            ("alta", None),
+        ]
+        pool = [
+            (Verb(str(i), 1, w, w[-3:], "imperfect", []), "a", end)
+            for i, (w, end) in enumerate(rows)
+        ]
+        result = segment_scenario(pool, 1, 1)
+        self.assertEqual(result["spellings"], 4)
+        self.assertEqual(result["groups"], 1)
+        self.assertEqual(result["abba"]["total"], 0)
+        self.assertEqual(segment_scenario(pool[:-1], 1, 1)["abba"]["total"], 24)

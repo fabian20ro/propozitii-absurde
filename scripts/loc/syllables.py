@@ -21,6 +21,12 @@ from simulation import RANGES
 from verbs import TENSES
 
 
+def segmentation(word, variant):
+    parts = variant.strip().split("-")
+    if len(parts) >= 2 and all(p.isalpha() for p in parts) and "".join(parts) == word:
+        return parts
+
+
 def compare(word, stored, annotations):
     counts = set()
     issues = set()
@@ -29,12 +35,8 @@ def compare(word, stored, annotations):
             issues.add("missing")
             continue
         for variant in annotation.split(","):
-            parts = variant.strip().split("-")
-            if (
-                len(parts) < 2
-                or not all(p.isalpha() for p in parts)
-                or "".join(parts) != word
-            ):
+            parts = segmentation(word, variant)
+            if not parts:
                 issues.add("unsupported")
             else:
                 counts.add(len(parts))
@@ -104,6 +106,7 @@ class Surface:
     index: int
     word: str
     stored: int
+    rhyme: str | None = None
 
 
 def inventory(rows, source, sql):
@@ -118,8 +121,8 @@ def inventory(rows, source, sql):
         common = (ident, base, gender, int(level), keys)
         if pos == "V":
             for tense, slot in TENSES.items():
-                if pair := verbs[base, tense]:
-                    yield Surface(*common, tense, SLOTS["V"].index(slot), *pair)
+                if metadata := verbs[base, tense]:
+                    yield Surface(*common, tense, SLOTS["V"].index(slot), *metadata)
             continue
         if pos == "A" or not any(forbidden(SLOTS[k[1]][0], k[3]) for k in keys):
             yield Surface(
@@ -200,7 +203,9 @@ def report(pool, evidence, out):
             if graphic["status"] == "different"
             else s
         )
-        out.write(json.dumps({**vars(s), **result}, ensure_ascii=False) + "\n")
+        detail = {**vars(s), **result}
+        del detail["rhyme"]
+        out.write(json.dumps(detail, ensure_ascii=False) + "\n")
     return dict(
         **summary,
         crossings=crossings,

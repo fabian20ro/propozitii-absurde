@@ -210,7 +210,9 @@ def read_payload(lines, source):
                     raise ValueError("Invalid verb row")
                 if rhyme != (r"\N" if word == r"\N" else word[-3:]):
                     raise ValueError("Invalid displayed verb rhyme")
-                verbs[lemma, tense] = None if word == r"\N" else (word, int(count))
+                verbs[lemma, tense] = (
+                    None if word == r"\N" else (word, int(count), rhyme)
+                )
             elif table == "pg_temp.loc_input":
                 key = tuple(row[6:])
                 ref = identity(key)
