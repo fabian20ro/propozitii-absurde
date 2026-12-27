@@ -101,10 +101,27 @@ class WordRepositoryTest {
     }
 
     @Test
+    fun mirrorRejectsGroupsSharingTheirLastTwoLetters() {
+        assertThat(repository.findTwoRhymeGroups("V", 2, 1, 1)).isNull()
+    }
+
+    @Test
+    fun mirrorRejectsCollidingGroupsOutsideCachedRanges() {
+        assertThat(repository.findTwoRhymeGroups("V", 2, 2, 3)).isNull()
+    }
+
+    @Test
+    fun mirrorFindsACompatibleGroupOutsideCachedRanges() {
+        val (first, second) = requireNotNull(repository.findTwoRhymeGroups("V", 2, 2, 4))
+        assertThat(listOf(first, second)).contains("nta").isSubsetOf("nta", "dea", "tea").doesNotHaveDuplicates()
+    }
+
+    @Test
     fun mirrorGroupsAndDrawsUseImperfectForms() {
         val lines = MirrorProvider(repository, 1, 2).getSentence().split(" / ")
         val verbs = lines.map { it.substringAfterLast(" ").dropLast(1) }
-        assertThat(verbs).containsExactlyInAnyOrder("mergea", "fugea", "vedea", "cădea")
+        assertThat(verbs).hasSize(4).doesNotHaveDuplicates().contains("cânta", "planta")
+        assertThat(verbs.filter { it.endsWith("ea") }).hasSize(2)
         val endings = verbs.map { it.takeLast(3) }
         assertThat(endings).isEqualTo(endings.reversed())
     }
@@ -113,7 +130,7 @@ class WordRepositoryTest {
     fun distihUsesTwoDifferentImperfectFormsWithinRarityRange() {
         val lines = DistihProvider(repository, 2, 2).getSentence().split(" / ")
         val verbs = lines.map { it.split(" ")[2] }
-        assertThat(verbs).hasSize(2).doesNotHaveDuplicates().isSubsetOf("fugea", "cădea", "vedea")
+        assertThat(verbs).hasSize(2).doesNotHaveDuplicates().isSubsetOf("fugea", "cădea", "vedea", "planta")
     }
 
     @Test

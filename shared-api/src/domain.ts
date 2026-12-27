@@ -659,15 +659,10 @@ async function findTwoVerbRhymeGroups(
 
   if (validRhymes.length < 2) return null;
 
-  // Pick two distinct rhymes at random
-  const i1 = Math.floor(Math.random() * validRhymes.length);
-  [validRhymes[i1], validRhymes[validRhymes.length - 1]] =
-    [validRhymes[validRhymes.length - 1], validRhymes[i1]];
-  const pick1 = validRhymes[validRhymes.length - 1];
-  const i2 = Math.floor(Math.random() * (validRhymes.length - 1));
-  const pick2 = validRhymes[i2];
-
-  return [pick1, pick2];
+  const first = validRhymes[Math.floor(Math.random() * validRhymes.length)];
+  const compatible = validRhymes.filter(key => key.slice(-2) !== first.slice(-2));
+  if (!compatible.length) return null;
+  return [first, compatible[Math.floor(Math.random() * compatible.length)]];
 }
 
 // --- Decorators ---

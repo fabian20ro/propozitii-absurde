@@ -103,14 +103,15 @@ class WordRepository(private val dataSource: DataSource) {
     private fun rhymePool(type: String) = if (type == "V") VerbTense.IMPERFECT.key else type
     private fun rhymeGroupSize(type: String) = if (type == "V") "COUNT(DISTINCT word)" else "COUNT(*)"
 
-    private fun loadRhymeGroups(type: String, minCount: Int, maxRarity: Int): List<String> {
+    private fun loadRhymeGroups(type: String, minCount: Int, maxRarity: Int, minRarity: Int = 1): List<String> {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT rhyme FROM $SELECTION_ROWS WHERE type=? AND rarity_level<=? GROUP BY rhyme HAVING ${rhymeGroupSize(type)} >= ?"
+                "SELECT rhyme FROM $SELECTION_ROWS WHERE type=? AND rarity_level BETWEEN ? AND ? GROUP BY rhyme HAVING ${rhymeGroupSize(type)} >= ?"
             ).use { stmt ->
                 stmt.setString(1, rhymePool(type))
-                stmt.setInt(2, maxRarity)
-                stmt.setInt(3, minCount)
+                stmt.setInt(2, minRarity)
+                stmt.setInt(3, maxRarity)
+                stmt.setInt(4, minCount)
                 stmt.executeQuery().use { rs ->
                     val list = mutableListOf<String>()
                     while (rs.next()) list.add(rs.getString("rhyme"))
@@ -356,6 +357,14 @@ class WordRepository(private val dataSource: DataSource) {
         )
     }
 
+    private fun pickRhymeGroups(type: String, groups: List<String>): Pair<String, String>? {
+        val first = randomElement(groups) ?: return null
+        val second = randomElement(groups.filter {
+            if (type == "V") it.takeLast(2) != first.takeLast(2) else it != first
+        }) ?: return null
+        return first to second
+    }
+
     fun findTwoRhymeGroups(type: String, minCount: Int, minRarity: Int = 1, maxRarity: Int = DEFAULT_MAX_RARITY): Pair<String, String>? {
         val min = clampRarity(minRarity)
         val max = clampRarity(maxRarity)
@@ -368,12 +377,11 @@ class WordRepository(private val dataSource: DataSource) {
             }
             if (cached != null && cached.size >= 2) {
                 debugSelection("cached_rhyme_groups", type, min, max, "minCount=$minCount cached=${cached.size}")
-                val shuffled = cached.shuffled(ThreadLocalRandom.current())
-                return Pair(shuffled[0], shuffled[1])
+                return pickRhymeGroups(type, cached)
             }
         }
         debugSelection("db_rhyme_groups", type, min, max, "minCount=$minCount")
-        return findTwoRhymeGroupsFromDb(type, minCount, min, max)
+        return pickRhymeGroups(type, loadRhymeGroups(type, minCount, maxRarity = max, minRarity = min))
     }
 
     fun getRandomPrefixWithAllTypes(minRarity: Int = 1, maxRarity: Int = DEFAULT_MAX_RARITY): String? {
@@ -427,24 +435,6 @@ class WordRepository(private val dataSource: DataSource) {
             min,
             max
         )
-    }
-
-    private fun findTwoRhymeGroupsFromDb(type: String, minCount: Int, minRarity: Int, maxRarity: Int): Pair<String, String>? {
-        dataSource.connection.use { conn ->
-            conn.prepareStatement(
-                "SELECT rhyme FROM $SELECTION_ROWS WHERE type=? AND rarity_level BETWEEN ? AND ? GROUP BY rhyme HAVING ${rhymeGroupSize(type)}>=? ORDER BY RANDOM() LIMIT 2"
-            ).use { stmt ->
-                stmt.setString(1, rhymePool(type))
-                stmt.setInt(2, minRarity)
-                stmt.setInt(3, maxRarity)
-                stmt.setInt(4, minCount)
-                stmt.executeQuery().use { rs ->
-                    val rhyme1 = if (rs.next()) rs.getString("rhyme") else return null
-                    val rhyme2 = if (rs.next()) rs.getString("rhyme") else return null
-                    return Pair(rhyme1, rhyme2)
-                }
-            }
-        }
     }
 
     private fun getRandomPrefixWithAllTypesFromDb(minRarity: Int, maxRarity: Int): String? {

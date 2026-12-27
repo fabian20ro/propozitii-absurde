@@ -146,10 +146,20 @@ it("agrees both pairs on each line of a distih", async () => {
   );
 });
 
-it("selects four distinct imperfect forms in ABBA order", async () => {
-  const text = await generate(verseRows, "mirror");
+it("returns the placeholder when all eligible Mirror keys end in ea", async () => {
+  expect(await generate(verseRows, "mirror")).toBe(unsatisfied);
+});
+
+const mirrorRows = [
+  ...verseRows,
+  { tense: "imperfect", word: "cânta", rhyme: "nta" },
+  { tense: "imperfect", word: "planta", rhyme: "nta" },
+];
+
+it("selects four distinct imperfect forms in ABBA order with contrasting endings", async () => {
+  const text = await generate(mirrorRows, "mirror");
   const verbs = text.split("<br/>").map(line => line.split(" ").pop()!.slice(0, -1));
-  expect([...verbs].sort()).toEqual(["cădea", "fugea", "mergea", "vedea"]);
+  expect([...verbs].sort()).toEqual(["cânta", "cădea", "planta", "vedea"]);
   const endings = verbs.map(word => word.slice(-3));
   expect(endings).toEqual([...endings].reverse());
 });
@@ -173,7 +183,7 @@ it("never substitutes a lemma or imperfect when present is outside the range", a
 
 it("skips a rhyme supplied by two IDs with the same displayed spelling", async () => {
   const duplicate = { tense: "imperfect", word: "lucra", rhyme: "cra" };
-  const text = await generate([duplicate, duplicate, ...verseRows], "mirror");
+  const text = await generate([duplicate, duplicate, ...mirrorRows], "mirror");
   expect(text.split("<br/>")).toHaveLength(4);
   expect(text).not.toContain("lucra");
 });
@@ -194,5 +204,5 @@ it("finds the second rhyme group beyond the first thousand imperfect forms", asy
   const duplicates = Array.from({ length: 1000 }, () => ({
     tense: "imperfect", word: "lucra", rhyme: "cra",
   }));
-  expect((await generate([...duplicates, ...verseRows], "mirror")).split("<br/>")).toHaveLength(4);
+  expect((await generate([...duplicates, ...mirrorRows], "mirror")).split("<br/>")).toHaveLength(4);
 });
