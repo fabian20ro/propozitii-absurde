@@ -1,16 +1,13 @@
 """Offline LOC 6.0 audit of stored counts against explicit segmentations."""
 
-import csv
 import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from zipfile import ZipFile
 
 from audit import (
     SLOTS,
-    SNAPSHOT,
     active_rows,
     audit_pins,
     dump_rows,
@@ -18,10 +15,8 @@ from audit import (
     forbidden,
     identity,
     read_payload,
-    verify_inputs,
+    verified_audit,
 )
-from export_consumers import HEADER
-from loc import parse
 from simulation import RANGES
 from verbs import TENSES
 
@@ -216,29 +211,9 @@ def report(pool, evidence, out):
 
 
 def run(root, pins):
-    verify_inputs(root, pins, (SNAPSHOT, "import-loc.sql"))
-    with ZipFile(root / "loc-baza-6.0.zip") as archive:
-        source = list(
-            map(parse, archive.read("loc-baza-6.0.txt").decode().splitlines())
-        )
-    with (
-        (root / SNAPSHOT).open(encoding="utf8", newline="") as stream,
-        (root / "import-loc.sql").open(encoding="utf8") as sql,
-    ):
-        rows = csv.reader(stream)
-        if next(rows, None) != HEADER:
-            raise ValueError("Expected active source CSV")
+    with verified_audit(root, pins, "syllable-roles.jsonl") as (rows, source, sql, out):
         pool = list(inventory(rows, source, sql))
-    evidence = load_evidence(root, source)
-    out = NamedTemporaryFile(mode="w", dir=root, encoding="utf8", delete=False)
-    temp = Path(out.name)
-    try:
-        with out:
-            summary = report(pool, evidence, out)
-        temp.replace(root / "syllable-roles.jsonl")
-    finally:
-        temp.unlink(missing_ok=True)
-    return summary
+        return report(pool, load_evidence(root, source), out)
 
 
 if __name__ == "__main__":
